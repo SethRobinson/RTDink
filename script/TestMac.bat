@@ -16,7 +16,8 @@ REM
 REM  Honors NO_PAUSE=1.  Exits 0 on pass, 1 on fail.
 REM ============================================================
 
-set MAC_HOST=seth@studiomac.local
+REM MAC_HOST can be overridden, e.g. with an ssh alias when studiomac.local doesn't resolve
+if not defined MAC_HOST set MAC_HOST=seth@studiomac.local
 REM paths are relative to the ssh user's home dir; \" survives batch + remote shell
 set MAC_APP_BIN=projects/proton/RTDink/OSX/build/Release/Dink Smallwood HD.app/Contents/MacOS/Dink Smallwood HD
 set MAC_AUTOTEST_DIR=Library/Application Support/Dink Smallwood HD/autotest

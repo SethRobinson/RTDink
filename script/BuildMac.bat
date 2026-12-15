@@ -2,7 +2,8 @@
 CHCP 437 >NUL
 setlocal enabledelayedexpansion
 
-set MAC_HOST=seth@studiomac.local
+REM MAC_HOST can be overridden, e.g. with an ssh alias when studiomac.local doesn't resolve
+if not defined MAC_HOST set MAC_HOST=seth@studiomac.local
 set MAC_REPO=projects/proton/RTDink
 set MAC_PROTON=projects/proton
 set BUILD_BRANCH=mac-desktop-build
