@@ -84,7 +84,7 @@
         {
           "type": "git",
           "url": "https://github.com/SethRobinson/proton.git",
-          "commit": "cb6a6d9ea58600ebc91dd4cf7c937e0c4d5d9bff",
+          "commit": "7ffb899cae89f4f56c6ae31e0210bb403e9da8d5",
           "dest": "proton"
         }
       ]

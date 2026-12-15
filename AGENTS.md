@@ -257,7 +257,7 @@ have wanted.
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
-  needs newer proton); it now points at `cb6a6d9`. Bump it whenever RTDink
+  needs newer proton); it now points at `7ffb899` (BMP and iOS fixes). Bump it whenever RTDink
   starts using newer proton, and push that proton commit first. Proton
   fixes that aren't on GitHub yet are not in the flatpak.
 - The script shows only the last 5 lines of a failed build. For the real
