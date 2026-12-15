@@ -8346,7 +8346,7 @@ pass:
 			if (get_parms(ev[1], script, h, p))
 			{
 				decipher_string(slist[0], script);
-				LogMsg(slist[0]);
+				LogMsg("%s", slist[0]); //script text is not a format string
 			}
 
 			strcpy_safe(pLineIn, h);  
@@ -8629,7 +8629,7 @@ pass:
 			if (get_parms(ev[1], script, h, p))
 			{
 				decipher_string(slist[0], script);       
-				LogMsg(slist[0]);
+				LogMsg("%s", slist[0]); //script text is not a format string
 			}
 
 			strcpy_safe(pLineIn, h);  
