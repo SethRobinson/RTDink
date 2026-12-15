@@ -13713,7 +13713,13 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 	rtRectf nativeClipRectFullScreen = ConvertFakeScreenRectToReal(clipRectFullScreen, (float)g_dglo.m_aspectRatioModX, (float)g_dglo.m_aspectRatioModY);
 	float rawGLOffsetX = (GetPrimaryGLX() - nativeClipRectFullScreen.GetWidth()) / 2;
 	float rawGLOffsetY = (GetPrimaryGLY() - nativeClipRectFullScreen.GetHeight()) / 2;
-	float percentOfGameAreaThatIsSideBar = 0.032f;
+	//the side bars are 20 of Dink's 640 pixels wide and the bottom bar is 80 of its 480 pixels tall.  Each
+	//scissor edge goes to the first pixel whose center is on or past it (ceil(edge - 0.5)), the same rule GL
+	//uses to decide which pixels the scrolling playfield covers, so the redrawn GUI meets it exactly
+	//(approximate fractions plus a +2 fudge used to leave a 1 pixel black line on the right and bottom
+	//edges during the scroll, issue #10)
+	float percentOfGameAreaThatIsSideBar = float(g_dglo.m_gameArea.left) / float(C_DINK_SCREENSIZE_X);
+	float percentOfGameAreaThatIsBottomBar = float(C_DINK_SCREENSIZE_Y - g_dglo.m_gameArea.bottom) / float(C_DINK_SCREENSIZE_Y);
 	float fullscreenWidthX = nativeClipRectFullScreen.GetWidth();
 	float fullscreenWidthY = nativeClipRectFullScreen.GetHeight();
 	float widthOfBar = (percentOfGameAreaThatIsSideBar * fullscreenWidthX);
@@ -13726,7 +13732,8 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 	nativeClipRectLeft.top += rawGLOffsetY;
 	nativeClipRectLeft.bottom += rawGLOffsetY;
 
-	glScissor((GLint)nativeClipRectLeft.left, (GLint)nativeClipRectLeft.top, (GLsizei)nativeClipRectLeft.GetWidth(), (GLsizei)nativeClipRectLeft.GetHeight());
+	GLint leftBarX = (GLint)ceilf(nativeClipRectLeft.left - 0.5f);
+	glScissor(leftBarX, (GLint)nativeClipRectLeft.top, (GLsizei)ceilf(nativeClipRectLeft.right - 0.5f) - leftBarX, (GLsizei)nativeClipRectLeft.GetHeight());
 	
 	BlitInterfaceFullDraw(false);
 
@@ -13736,7 +13743,7 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 		rtRectf nativeClipRect = ConvertFakeScreenRectToReal(clipRect, (float)g_dglo.m_aspectRatioModX, (float)g_dglo.m_aspectRatioModY);
 			
 		nativeClipRect.right = rawGLOffsetX + fullscreenWidthX;
-		nativeClipRect.left = ((rawGLOffsetX + fullscreenWidthX) - widthOfBar) + 2;
+		nativeClipRect.left = ceilf(((rawGLOffsetX + fullscreenWidthX) - widthOfBar) - 0.5f);
 		nativeClipRect.top += rawGLOffsetY;
 		nativeClipRect.bottom += rawGLOffsetY;
 
@@ -13754,7 +13761,8 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 		nativeClipRect.left += rawGLOffsetX;
 		nativeClipRect.right += rawGLOffsetX;
 	
-		glScissor((GLint)rawGLOffsetX, (GLint)rawGLOffsetY, (GLsizei)nativeClipRect.GetWidth(), (GLsizei)(fullscreenWidthY * 0.166f));
+		GLint bottomBarY = (GLint)ceilf(rawGLOffsetY - 0.5f);
+		glScissor((GLint)rawGLOffsetX, bottomBarY, (GLsizei)nativeClipRect.GetWidth(), (GLsizei)ceilf(rawGLOffsetY + fullscreenWidthY * percentOfGameAreaThatIsBottomBar - 0.5f) - bottomBarY);
 		BlitInterfaceFullDraw();
 	}
 
@@ -13948,7 +13956,8 @@ bool NeedsSeamFix()
 		return true;
 
 	}
-	if (fabs((g_dglo.m_nativeGameArea.GetWidth() / g_dglo.m_nativeGameArea.GetHeight()) - (4.0f / 3.0f)) < 0.01f)
+	//the WINDOW's shape decides it: m_nativeGameArea is the 600x400 playfield, always 3:2, so testing it never matched
+	if (GetPrimaryGLY() > 0 && fabs((float(GetPrimaryGLX()) / float(GetPrimaryGLY())) - (4.0f / 3.0f)) < 0.01f)
 	{
 		return false;
 	}
