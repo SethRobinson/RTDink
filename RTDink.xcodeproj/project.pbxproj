@@ -241,6 +241,7 @@
 		5DBB87740FCA6C5900BD5EFD /* OpenAL.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DBB87730FCA6C5900BD5EFD /* OpenAL.framework */; };
 		5DBB89450FCCCAD300BD5EFD /* VariantDB.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5DBB89430FCCCAD300BD5EFD /* VariantDB.cpp */; };
 		5DC692B20E94852F00E5AC44 /* App.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5DC692B10E94852F00E5AC44 /* App.cpp */; };
+		AA20000000000000000000B2 /* AutoTester.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AA20000000000000000000B1 /* AutoTester.cpp */; };
 		5DC6D63F0EA47C0E001482E0 /* interface in Resources */ = {isa = PBXBuildFile; fileRef = 5DC6D63B0EA47C0E001482E0 /* interface */; };
 		5DCF795C0FD659F500AD1BCC /* UnderlineRenderComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5DCF795A0FD659F500AD1BCC /* UnderlineRenderComponent.cpp */; };
 		5DCF79AB0FD68C3E00AD1BCC /* TapSequenceDetectComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5DCF79A90FD68C3E00AD1BCC /* TapSequenceDetectComponent.cpp */; };
@@ -460,10 +461,10 @@
 		5D9831F10F7BD64B00D94D9B /* RTFont.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = RTFont.h; path = GUI/RTFont.h; sourceTree = "<group>"; };
 		5D9A119D0FD2B19C005001E0 /* ProgressBarComponent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = ProgressBarComponent.cpp; path = Entity/ProgressBarComponent.cpp; sourceTree = "<group>"; };
 		5D9A119E0FD2B19C005001E0 /* ProgressBarComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ProgressBarComponent.h; path = Entity/ProgressBarComponent.h; sourceTree = "<group>"; };
-		5D9BCCC828151D8500C696D5 /* libnghttp2.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libnghttp2.xcframework; path = "../../../../Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libnghttp2.xcframework"; sourceTree = "<group>"; };
-		5D9BCCC928151D8500C696D5 /* libcrypto.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libcrypto.xcframework; path = "../../../../Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libcrypto.xcframework"; sourceTree = "<group>"; };
-		5D9BCCCA28151D8500C696D5 /* libcurl.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libcurl.xcframework; path = "../../../../Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libcurl.xcframework"; sourceTree = "<group>"; };
-		5D9BCCCB28151D8500C696D5 /* libssl.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libssl.xcframework; path = "../../../../Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libssl.xcframework"; sourceTree = "<group>"; };
+		5D9BCCC828151D8500C696D5 /* libnghttp2.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libnghttp2.xcframework; path = "/Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libnghttp2.xcframework"; sourceTree = "<absolute>"; };
+		5D9BCCC928151D8500C696D5 /* libcrypto.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libcrypto.xcframework; path = "/Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libcrypto.xcframework"; sourceTree = "<absolute>"; };
+		5D9BCCCA28151D8500C696D5 /* libcurl.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libcurl.xcframework; path = "/Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libcurl.xcframework"; sourceTree = "<absolute>"; };
+		5D9BCCCB28151D8500C696D5 /* libssl.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libssl.xcframework; path = "/Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/xcframework/libssl.xcframework"; sourceTree = "<absolute>"; };
 		5D9BCCD02815219F00C696D5 /* NetHTTP_libCURL.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = NetHTTP_libCURL.cpp; path = ../shared/Network/NetHTTP_libCURL.cpp; sourceTree = "<group>"; };
 		5D9BCCD228152E9E00C696D5 /* curl-ca-bundle.crt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = "curl-ca-bundle.crt"; path = "bin/curl-ca-bundle.crt"; sourceTree = "<group>"; };
 		5D9BCCD42816098E00C696D5 /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = RTDink/Images.xcassets; sourceTree = "<group>"; };
@@ -653,6 +654,7 @@
 		5DBB89440FCCCAD300BD5EFD /* VariantDB.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = VariantDB.h; path = Manager/VariantDB.h; sourceTree = "<group>"; };
 		5DC692B00E94852F00E5AC44 /* App.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = App.h; path = source/App.h; sourceTree = "<group>"; };
 		5DC692B10E94852F00E5AC44 /* App.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = App.cpp; path = source/App.cpp; sourceTree = "<group>"; };
+		AA20000000000000000000B1 /* AutoTester.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = AutoTester.cpp; path = source/AutoTester.cpp; sourceTree = "<group>"; };
 		5DC6D63B0EA47C0E001482E0 /* interface */ = {isa = PBXFileReference; lastKnownFileType = folder; name = interface; path = bin/interface; sourceTree = "<group>"; };
 		5DCF795A0FD659F500AD1BCC /* UnderlineRenderComponent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UnderlineRenderComponent.cpp; path = Entity/UnderlineRenderComponent.cpp; sourceTree = "<group>"; };
 		5DCF795B0FD659F500AD1BCC /* UnderlineRenderComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UnderlineRenderComponent.h; path = Entity/UnderlineRenderComponent.h; sourceTree = "<group>"; };
@@ -765,6 +767,7 @@
 				5D8DC8F20FBD71500064BEF4 /* Entity */,
 				5D4760860FBB1D04008400E3 /* GUI */,
 				5DC692B10E94852F00E5AC44 /* App.cpp */,
+				AA20000000000000000000B1 /* AutoTester.cpp */,
 				5DC692B00E94852F00E5AC44 /* App.h */,
 				32CA4F630368D1EE00C91783 /* RTDink_Prefix.pch */,
 			);
@@ -1524,6 +1527,7 @@
 				5D5D2A871DC99FF4002FFF23 /* CRandom.cpp in Sources */,
 				5D5D2A9F1DC9A11F002FFF23 /* StreamingInstanceFile.cpp in Sources */,
 				5DC692B20E94852F00E5AC44 /* App.cpp in Sources */,
+				AA20000000000000000000B2 /* AutoTester.cpp in Sources */,
 				5DFE105B0F60EB790065956E /* MiscUtils.cpp in Sources */,
 				5DF0F6CA2D79C03B007C025C /* ArcadeInputComponent.cpp in Sources */,
 				5D9F6FDF28A8EFB900D3F15D /* Gamepad.cpp in Sources */,
@@ -1814,7 +1818,7 @@
 					"/Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/include",
 					/Users/Seth/dev/Frameworks/fmodios/api/core/inc,
 				);
-				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MACOSX_DEPLOYMENT_TARGET = "";
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_NAME = "";
@@ -1897,7 +1901,7 @@
 					"/Users/Seth/dev/Frameworks/libcurl-7.74.0-openssl-1.1.1i-nghttp2-1.42.0/include",
 					/Users/Seth/dev/Frameworks/fmodios/api/core/inc,
 				);
-				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "";
 				SDKROOT = iphoneos;

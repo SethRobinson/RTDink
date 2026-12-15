@@ -1691,7 +1691,7 @@
 					"$(HOME)/Library/Frameworks/SDL2.framework/Headers",
 					"$(HOME)/Library/Frameworks/SDL2_mixer.framework/Headers",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				PREBINDING = NO;
 				PROVISIONING_PROFILE = "";
 				SDKROOT = macosx;
@@ -1832,7 +1832,7 @@
 					"$(HOME)/Library/Frameworks/SDL2.framework/Headers",
 					"$(HOME)/Library/Frameworks/SDL2_mixer.framework/Headers",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				ONLY_ACTIVE_ARCH = YES;
 				PREBINDING = NO;
 				SDKROOT = macosx;
@@ -1873,7 +1873,7 @@
 					"$(HOME)/Library/Frameworks/SDL2.framework/Headers",
 					"$(HOME)/Library/Frameworks/SDL2_mixer.framework/Headers",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				PREBINDING = NO;
 				SDKROOT = macosx;
 				VALID_ARCHS = "arm64 x86_64";
