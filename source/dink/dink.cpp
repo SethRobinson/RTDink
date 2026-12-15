@@ -429,6 +429,7 @@ bool compare(char *orig, char *comp)
 
 bool CreateBufferFromWaveFile(char* FileName, uint32 dwBuf)
 {
+	if (dwBuf >= max_sounds) return false;
 	g_soundInfo[dwBuf].m_fileName = FileName;
 	return true;
 }
@@ -6514,6 +6515,7 @@ void update_sound(void)
 int playbank( int sound, int min,int plus, int sound3d, bool repeat, int forceBank = 0 )
 {
 	
+	if (sound < 0 || sound >= max_sounds) return 0;
 	if (g_soundInfo[sound].m_fileName.empty()) return 0;
 
 if (GetEmulatedPlatformID() == PLATFORM_ID_ANDROID)
@@ -6526,6 +6528,7 @@ if (GetEmulatedPlatformID() == PLATFORM_ID_ANDROID)
 
 	if (forceBank != 0)
 	{
+		if (forceBank < 1 || forceBank > num_soundbanks) return 0;
 		i = forceBank;
 		goto madeit;
 	}
@@ -8420,7 +8423,7 @@ pass:
 				if (sound_on)  
 				{
 					//let's set one sound to survive
-					if (g_nlist[0] > 0)
+					if (g_nlist[0] > 0 && g_nlist[0] <= num_soundbanks)
 						soundinfo[g_nlist[0]].survive = g_nlist[1];
 				}
 			}
@@ -8439,7 +8442,7 @@ pass:
 			{
 				if (sound_on)  
 				{
-					if (g_nlist[0] > 0)
+					if (g_nlist[0] > 0 && g_nlist[0] <= num_soundbanks)
 					{
 						soundinfo[g_nlist[0]].vol = g_nlist[1];
 						soundbank[g_nlist[0]].SetVolumeLogarithmic((float)g_nlist[1]);
@@ -8460,7 +8463,7 @@ pass:
 			{
 				if (sound_on)  
 				{
-					if (g_nlist[0] > 0)
+					if (g_nlist[0] > 0 && g_nlist[0] <= num_soundbanks)
 					{
 						soundbank[g_nlist[0]].Stop();
 					}
@@ -18567,6 +18570,12 @@ bool LoadSoundState(FILE *fp)
 
 		int32 soundID;
 		LoadFromFile(soundID, fp);
+
+		if (bankNum < 1 || bankNum > num_soundbanks)
+		{
+			LogMsg("Ignoring saved sound with invalid bank %d", bankNum);
+			continue;
+		}
 
 		playbank(soundID, freq, 0, owner, repeat, bankNum);
 		soundinfo[bankNum].survive = survive;
