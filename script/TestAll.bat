@@ -3,13 +3,17 @@ setlocal EnableDelayedExpansion
 REM ============================================================
 REM  Dink Smallwood HD - run every automated test we have
 REM
-REM  Usage: TestAll.bat [mac] [linux] [all] [nowin]
+REM  Usage: TestAll.bat [mac] [linux] [html5] [ios] [all] [nowin]
 REM    (no args)  unit tests + the Windows -autotest smoke test
 REM    mac        also TestMac.bat (needs a BuildMac.bat build and
 REM               seth logged into the mac's GUI session)
 REM    linux      also TestLinux.bat (tests the flatpak installed on
 REM               glados, run BuildFlatpak.bat first)
-REM    all        mac + linux
+REM    html5      also TestHTML5.bat (headless Edge against html5\, run
+REM               html5\build_release.bat first)
+REM    ios        also TestIOS.bat (builds the committed HEAD for the iOS
+REM               simulator on the mac and runs it there)
+REM    all        mac + linux + html5 + ios
 REM    nowin      skip the Windows smoke test (unit tests still run)
 REM
 REM  Unit tests (no game build needed):
@@ -18,7 +22,8 @@ REM    dmod_cleanup   tests\dmod_cleanup.cpp, built with MSVC, run
 REM                   against a fresh folder in testruns\unit\fixtures
 REM    html5_loader   node tests\html5_loader.cjs (skipped without node)
 REM  The smoke tests need their builds to exist already (this script
-REM  never builds the game); see AGENTS.md.  Everything lands in
+REM  never builds the game, except that TestIOS.bat builds for the
+REM  simulator itself); see AGENTS.md.  Everything lands in
 REM  script\testruns\ (gitignored); the summary table is also written
 REM  to testruns\testall_summary.txt.
 REM  Honors NO_PAUSE=1 (passed through to the per-platform scripts).
@@ -35,11 +40,15 @@ set "SUMMARY=%SCRIPT_DIR%testruns\testall_summary.txt"
 set RUN_WIN=1
 set RUN_MAC=0
 set RUN_LINUX=0
+set RUN_HTML5=0
+set RUN_IOS=0
 :parse_args
 if "%~1"=="" goto :args_done
 if /i "%~1"=="mac" set RUN_MAC=1
 if /i "%~1"=="linux" set RUN_LINUX=1
-if /i "%~1"=="all" set RUN_MAC=1& set RUN_LINUX=1
+if /i "%~1"=="html5" set RUN_HTML5=1
+if /i "%~1"=="ios" set RUN_IOS=1
+if /i "%~1"=="all" set RUN_MAC=1& set RUN_LINUX=1& set RUN_HTML5=1& set RUN_IOS=1
 if /i "%~1"=="nowin" set RUN_WIN=0
 shift
 goto :parse_args
@@ -129,6 +138,22 @@ if "%RUN_LINUX%"=="1" (
 	if errorlevel 1 (call :record linux_autotest FAIL "see testruns\linux\autotest_results.txt") else (call :record linux_autotest PASS "")
 ) else (
 	call :record linux_autotest SKIP "pass linux or all to run"
+)
+if "%RUN_HTML5%"=="1" (
+	echo.
+	echo ==== HTML5 smoke test ====
+	call "%SCRIPT_DIR%TestHTML5.bat"
+	if errorlevel 1 (call :record html5_autotest FAIL "see testruns\html5\autotest_results.txt") else (call :record html5_autotest PASS "")
+) else (
+	call :record html5_autotest SKIP "pass html5 or all to run"
+)
+if "%RUN_IOS%"=="1" (
+	echo.
+	echo ==== iOS simulator smoke test ====
+	call "%SCRIPT_DIR%TestIOS.bat"
+	if errorlevel 1 (call :record ios_autotest FAIL "see testruns\ios\autotest_results.txt") else (call :record ios_autotest PASS "")
+) else (
+	call :record ios_autotest SKIP "pass ios or all to run"
 )
 
 echo.

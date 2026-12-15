@@ -24,7 +24,9 @@ goto :fail
 if exist "%AUTOTEST_DIR%" rd /s /q "%AUTOTEST_DIR%"
 
 echo Running autotest (the game window will open and drive itself, ~1-2 minutes)...
-start "" /wait "%EXE%" -autotest
+REM -nofocus: never take the foreground from whoever is using the PC, and keep running
+REM without focus (the main loop otherwise freezes when the window isn't active)
+start "" /wait "%EXE%" -autotest -nofocus
 
 if exist "%AUTOTEST_DIR%\autotest_results.txt" goto :results_ok
 echo ERROR: No results file was written. Check %SCRIPT_DIR%..\bin\log.txt
