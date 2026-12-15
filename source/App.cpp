@@ -969,6 +969,13 @@ bool App::Init()
 
 #endif
 
+	//desktop branches above already did this; web and mobile only get parms from the URL or launch
+	//arguments, so make -autotest skip the slow menu intro there too
+	if (DoesCommandLineParmExist("-autotest"))
+	{
+		SetSkipMode(true);
+	}
+
 	return true;
 }
 
@@ -1330,7 +1337,8 @@ void App::SaveSettings()
 void App::SaveAllData()
 {
 
-	if (GetDinkGameState() == DINK_GAME_STATE_PLAYING)
+	//-autotest's throwaway games must never become the player's continue state
+	if (GetDinkGameState() == DINK_GAME_STATE_PLAYING && !AutoTesterIsActive())
 	{
 	//	SaveState(GetSavePath()+"state.dat");
 		SaveState(g_dglo.m_savePath+"continue_state.dat", false);
@@ -1675,7 +1683,7 @@ void LogMsg(const char* traceStr, ...)
 	memset((void*)buffer, 0, logSize);
 
 	va_start(argsVA, traceStr);
-	vsnprintf_s(buffer, logSize, logSize, traceStr, argsVA);
+	vsnprintf_s(buffer, logSize - 2, _TRUNCATE, traceStr, argsVA); //room for the strcat'd \r\n below
 	va_end(argsVA);
 
 
@@ -1706,7 +1714,7 @@ void LogMsg(const char* traceStr, ...)
     memset((void*)buffer, 0, logSize);
     
     va_start(argsVA, traceStr);
-    vsnprintf(buffer, logSize, traceStr, argsVA);
+    vsnprintf(buffer, logSize - 2, traceStr, argsVA); //room for the strcat'd \r\n below
     va_end(argsVA);
     
     

@@ -13,6 +13,10 @@
 
 #ifdef WINAPI
 extern 	bool g_bAppCanRunInBackground;
+//downloads keep running without focus; afterwards the setting goes back to what it was (-runinbackground and
+//-nofocus turn it on for the whole run, and forcing it off froze -autotest -nofocus on the next focus loss)
+static bool s_bForcedRunInBackground = false;
+static bool s_bRunInBackgroundBeforeInstall = false;
 #endif
 
 void DMODInstallMenuOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sent from
@@ -76,7 +80,11 @@ void DMODInstallUpdateStatus(Entity *pMenu, string msg)
 void DMODInstallShowMsg(Entity *pMenu, string myMsg, bool bSuccess = false)
 {
 #ifdef WINAPI
-	g_bAppCanRunInBackground = false;
+	if (s_bForcedRunInBackground)
+	{
+		g_bAppCanRunInBackground = s_bRunInBackgroundBeforeInstall;
+		s_bForcedRunInBackground = false;
+	}
 #endif
 
 	Entity *pMsg = pMenu->GetEntityByName("status");
@@ -392,6 +400,11 @@ Entity * DMODInstallMenuCreate(Entity *pParentEnt, string dmodURL, string instal
 	SetAlignmentEntity(pStatus, ALIGNMENT_CENTER);
 
 #ifdef WINAPI
+	if (!s_bForcedRunInBackground)
+	{
+		s_bRunInBackgroundBeforeInstall = g_bAppCanRunInBackground;
+		s_bForcedRunInBackground = true;
+	}
 	g_bAppCanRunInBackground = true;
 #endif
 

@@ -18,6 +18,9 @@
 #include "Renderer/SoftSurface.h"
 #include <cstdio>
 #include <cstring>
+#ifdef PLATFORM_HTML5
+#include <emscripten.h>
+#endif
 
 //The two test DMODs.  The browser test looks this name up in the live dinknetwork.com list, so it
 //must match the "Title" field of the api response exactly (case-insensitive).  Keep both small.
@@ -53,14 +56,15 @@ enum eAutoTestStep
 	STEP_DONE
 };
 
-//the six headline tests reported in the results file
+//the headline tests reported in the results file
 const char *TEST_MAINMENU_SHOT = "MAINMENU_SCREENSHOT";
 const char *TEST_BROWSER_INSTALL = "BROWSER_DMOD_INSTALL";
 const char *TEST_URL_INSTALL = "URL_DMOD_INSTALL";
 const char *TEST_NEWGAME_SHOT = "NEWGAME_SCREENSHOT";
 const char *TEST_DINKC = "DINKC_SCRIPTS";
 const char *TEST_CLEANUP = "CLEANUP";
-const int TOTAL_HEADLINE_TESTS = 6;
+const char *TEST_BMP32 = "BMP32_DECODE";
+const int TOTAL_HEADLINE_TESTS = 7;
 
 const char *DINKC_LINE_PREFIX = "DINKC_TEST: ";
 
@@ -83,6 +87,7 @@ static vector<string> s_baselineDmodDirs;
 static vector<string> s_installedDmodDirs; //dirs we created, to delete in cleanup
 static bool s_bContinueStateExistedAtStart = false;
 static bool s_bRenamedStateDat = false;
+static bool s_bRenamedContinueState = false;
 static string s_savedLastPath;
 
 //DinkC script test
@@ -123,6 +128,123 @@ static void RecordTestResult(const string &testName, bool bPass, const string &d
 	if (!detail.empty()) line += " (" + detail + ")";
 	AppendToResults(line);
 	if (bPass) s_testsPassed++; else s_testsFailed++;
+}
+
+//32 bit BMP decoding (proton's SoftSurface, RTDink issue #12), checked in memory so it needs no files.
+//Each case is a 2x2 image, top row red + green, bottom row blue + white, loaded through both of
+//SoftSurface's BMP loaders (Dink uses the checkerboard one).  The cases are what real tools write:
+//BI_RGB with the 4th byte zero (MS Paint), BI_RGB with alpha there (old Dink content), BI_BITFIELDS
+//with a 40 byte header (three masks, no alpha), and a V4 header with RGBA masks and alpha.
+static void PutLE16(vector<uint8> &v, int pos, uint16 val) { v[pos] = uint8(val); v[pos + 1] = uint8(val >> 8); }
+static void PutLE32(vector<uint8> &v, int pos, uint32 val) { for (int i = 0; i < 4; i++) v[pos + i] = uint8(val >> (i * 8)); }
+
+static vector<uint8> MakeTestBMP32(uint32 headerSize, uint32 compression, const uint32 *pMasks, int maskCount,
+	const uint32 *pBottomUpPixels)
+{
+	int extraMasks = (headerSize == 40 && compression == 3) ? maskCount * 4 : 0; //masks follow a 40 byte header
+	int pixelOffset = 14 + headerSize + extraMasks;
+	vector<uint8> v(pixelOffset + 16, 0);
+	v[0] = 'B'; v[1] = 'M';
+	PutLE32(v, 2, (uint32)v.size());
+	PutLE32(v, 10, (uint32)pixelOffset);
+	PutLE32(v, 14, headerSize);
+	PutLE32(v, 18, 2); //width
+	PutLE32(v, 22, 2); //height, positive = bottom-up
+	PutLE16(v, 26, 1);
+	PutLE16(v, 28, 32);
+	PutLE32(v, 30, compression);
+	PutLE32(v, 34, 16);
+	for (int i = 0; i < maskCount; i++) PutLE32(v, 14 + 40 + i * 4, pMasks[i]); //same spot for both header kinds
+	for (int i = 0; i < 4; i++) PutLE32(v, pixelOffset + i * 4, pBottomUpPixels[i]);
+	return v;
+}
+
+static bool CheckBMP32Decode(string &detail)
+{
+	//expected, top-down: red, green / blue, white
+	const glColorBytes want[4] = { glColorBytes(255, 0, 0, 255), glColorBytes(0, 255, 0, 255), glColorBytes(0, 0, 255, 255), glColorBytes(255, 255, 255, 255) };
+	const uint8 alphaCase[4] = { 128, 255, 64, 255 }; //for the cases that carry alpha
+
+	for (int c = 0; c < 4; c++)
+	{
+		bool bHasAlpha = (c == 1 || c == 3);
+		uint32 pixels[4]; //file order is bottom-up: blue, white, red, green
+		const int order[4] = { 2, 3, 0, 1 };
+		for (int i = 0; i < 4; i++)
+		{
+			const glColorBytes &col = want[order[i]];
+			uint32 a = bHasAlpha ? alphaCase[order[i]] : 0;
+			if (c == 3) //RGBA masks: R in the top byte, A in the bottom one
+				pixels[i] = (uint32(col.r) << 24) | (uint32(col.g) << 16) | (uint32(col.b) << 8) | a;
+			else //BGRA in memory, which is 0xAARRGGBB little endian
+				pixels[i] = (a << 24) | (uint32(col.r) << 16) | (uint32(col.g) << 8) | uint32(col.b);
+		}
+
+		const uint32 xrgbMasks[3] = { 0x00FF0000, 0x0000FF00, 0x000000FF };
+		const uint32 rgbaMasks[4] = { 0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF };
+		vector<uint8> bmp;
+		const char *caseName = "";
+		switch (c)
+		{
+		case 0: bmp = MakeTestBMP32(40, 0, NULL, 0, pixels); caseName = "rgb_alpha0"; break;
+		case 1: bmp = MakeTestBMP32(40, 0, NULL, 0, pixels); caseName = "rgb_alpha"; break;
+		case 2: bmp = MakeTestBMP32(40, 3, xrgbMasks, 3, pixels); caseName = "bitfields40"; break;
+		case 3: bmp = MakeTestBMP32(108, 3, rgbaMasks, 4, pixels); caseName = "bitfields_v4_rgba"; break;
+		}
+
+		for (int checker = 0; checker < 2; checker++)
+		{
+			SoftSurface s;
+			s.SetAutoPremultiplyAlpha(false);
+			string where = string(caseName) + (checker ? "/checkerboard" : "/plain");
+			if (!s.LoadFileFromMemory(&bmp[0], SoftSurface::COLOR_KEY_NONE, (int)bmp.size(), false, checker == 1))
+			{
+				detail = where + ": load failed";
+				return false;
+			}
+			for (int i = 0; i < 4; i++)
+			{
+				glColorBytes got = s.GetPixel(i % 2, i / 2);
+				glColorBytes exp = want[i];
+				if (bHasAlpha) exp.a = alphaCase[i];
+				if (got.r != exp.r || got.g != exp.g || got.b != exp.b || got.a != exp.a)
+				{
+					char buf[160];
+					sprintf(buf, "%s: pixel %d is %d,%d,%d,%d, wanted %d,%d,%d,%d", where.c_str(), i,
+						got.r, got.g, got.b, got.a, exp.r, exp.g, exp.b, exp.a);
+					detail = buf;
+					return false;
+				}
+			}
+		}
+	}
+	detail = "4 formats x 2 loaders";
+	return true;
+}
+
+//Ends the run.  On the web the files only exist in MEMFS, so they are POSTed back to whoever served
+//the page (script\TestHTML5.ps1 runs a tiny local server that accepts them); the results file goes
+//last and is the driver's "finished" signal.  The page stays up there, the driver closes the browser.
+static void EndRun()
+{
+#ifdef PLATFORM_HTML5
+	//careful: EM_ASM is a macro, so a comma outside parentheses (in [] or {} too) splits its arguments
+	EM_ASM({
+		var dir = UTF8ToString($0);
+		var names = new Array("autotest_mainmenu.png", "autotest_newgame.png", "autotest_results.txt");
+		var chain = Promise.resolve();
+		names.forEach(function(n) {
+			chain = chain.then(function() {
+				var data;
+				try { data = FS.readFile(dir + n); } catch (e) { return; }
+				return fetch("autotest_upload?name=" + encodeURIComponent(n), ({ method: "POST", body: data }))
+					.catch(function(e) { console.log("autotest upload failed: " + e); });
+			});
+		});
+	}, s_outDir.c_str());
+#else
+	GetApp()->OnExitApp(NULL);
+#endif
 }
 
 static void SetStep(eAutoTestStep step)
@@ -367,9 +489,15 @@ static void DoCleanup()
 
 	WriteLastPathSaved(s_savedLastPath);
 
-	if (!s_bContinueStateExistedAtStart && FileExists(GetSavePath() + "dink/continue_state.dat"))
+	//anything the test games left here is ours; the player's own file (if any) comes back from its backup
+	string continueFile = GetSavePath() + "dink/continue_state.dat";
+	if (FileExists(continueFile) && (s_bRenamedContinueState || !s_bContinueStateExistedAtStart))
 	{
-		RemoveFile(GetSavePath() + "dink/continue_state.dat", false);
+		RemoveFile(continueFile, false);
+	}
+	if (s_bRenamedContinueState)
+	{
+		rename((continueFile + ".autotest_bak").c_str(), continueFile.c_str());
 	}
 
 	if (detail.empty()) detail = toString((int)s_installedDmodDirs.size()) + " test dmod(s) removed";
@@ -388,9 +516,29 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 2"); //2 added DINKC_SCRIPTS
-	AppendToResults("PLATFORM: " + PlatformIDAsString(GetEmulatedPlatformID()));
+	AppendToResults("AUTOTEST_VERSION: 3"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE
+	string platform = PlatformIDAsString(GetEmulatedPlatformID());
+	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
+	AppendToResults("PLATFORM: " + platform);
 	AppendToResults("APP_VERSION: " + GetApp()->GetVersionString());
+
+	{
+		string bmpDetail;
+		bool bBmpOK = CheckBMP32Decode(bmpDetail);
+		RecordTestResult(TEST_BMP32, bBmpOK, bmpDetail);
+	}
+
+	//a run that was killed mid-way can leave the player's files parked under their backup names: put them back first
+	const char *parkedFiles[] = { "state.dat", "dink/continue_state.dat" };
+	for (int i = 0; i < 2; i++)
+	{
+		string file = GetSavePath() + parkedFiles[i];
+		if (!FileExists(file) && FileExists(file + ".autotest_bak"))
+		{
+			LogMsg("AUTOTEST: restoring %s left behind by an interrupted run", file.c_str());
+			rename((file + ".autotest_bak").c_str(), file.c_str());
+		}
+	}
 
 	//neutralize the main menu's startup interceptors, non-destructively
 
@@ -414,11 +562,22 @@ void AutoTesterInit()
 		AppendToResults("ABORT: a .dmod install is already pending (stray file or command line parm), can't test");
 		AppendToResults("SUMMARY: FAIL (0/" + toString(TOTAL_HEADLINE_TESTS) + ")");
 		SetStep(STEP_DONE);
-		GetApp()->OnExitApp(NULL);
+		EndRun();
 		return;
 	}
 
+	//park the player's continue state for the whole run: a game the test plays can write this file (the
+	//OS "entering background" path saves it, which happens when the window isn't focused)
 	s_bContinueStateExistedAtStart = FileExists(GetSavePath() + "dink/continue_state.dat");
+	if (s_bContinueStateExistedAtStart)
+	{
+		string continueFile = GetSavePath() + "dink/continue_state.dat";
+		RemoveFile(continueFile + ".autotest_bak", false);
+		if (rename(continueFile.c_str(), (continueFile + ".autotest_bak").c_str()) == 0)
+		{
+			s_bRenamedContinueState = true;
+		}
+	}
 
 	//a run that crashed or was killed can leave the DinkC test DMOD behind; remove it first so it is
 	//neither part of the baseline nor mistaken for a fresh install
@@ -452,7 +611,10 @@ void AutoTesterOnPostDraw()
 		return;
 	}
 
-	s.BlitFromScreenFixed(0, 0, 0, 0, width, height);
+	//read the whole framebuffer ourselves: SoftSurface::BlitFromScreenFixed positions its read with
+	//GetScreenSizeY(), which on iOS is smaller than the GL framebuffer, so half the capture came back black
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, s.GetPixelData());
 
 	//framebuffer alpha is undefined, force opaque or the png can render fully transparent
 	uint8 *pPixels = s.GetPixelData();
@@ -902,7 +1064,7 @@ void AutoTesterUpdate()
 		sprintf(summary, "SUMMARY: %s (%d/%d)", (s_testsFailed == 0) ? "PASS" : "FAIL", s_testsPassed, s_testsPassed + s_testsFailed);
 		AppendToResults(summary);
 		SetStep(STEP_DONE);
-		GetApp()->OnExitApp(NULL);
+		EndRun();
 		break;
 	}
 
