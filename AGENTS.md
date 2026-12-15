@@ -22,15 +22,14 @@ Project operating instructions for AI assistants working in this repository.
 `script\TestAll.bat` runs every automated test and prints a PASS/FAIL/SKIP
 table (also written to `script\testruns\testall_summary.txt`), exit 0/1:
 the unit tests (`dinkc_goto` and `dmod_cleanup` built with MSVC, plus
-`node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`
-or `all` to also run TestMac/TestLinux (they need their builds and machines,
-see below), `nowin` to skip the Windows game run. It never builds the game:
-build first. The `dmod_cleanup` exe only accepts a fixture path containing
+`node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`,
+`html5`, `ios` or `all` to also run those drivers (they need their builds and
+machines, see below), `nowin` to skip the Windows game run. It never builds
+the game (TestIOS.bat aside, which builds for the simulator): build first. The `dmod_cleanup` exe only accepts a fixture path containing
 `deletion-safety`; TestAll makes a fresh one per run under
 `script\testruns\unit\fixtures\` (gitignored, never deleted by the script).
-Still missing: Android, iOS, HTML5 game runs and Linux aarch64. The iOS
-project (`RTDink.xcodeproj`) doesn't list `AutoTester.cpp` although `App.cpp`
-calls it, so the iOS build likely fails to link until it's added (unverified).
+Android has a driver (`TestAndroid.bat`, below) but no device or emulator
+here has run it yet; `all` doesn't include it.
 
 ### DinkC goto regression
 
@@ -60,7 +59,7 @@ plays a throwaway DinkC test DMOD (below), deletes everything it installed
 (saves/continue state are preserved via backup+restore), writes
 `autotest/autotest_results.txt` plus `autotest_mainmenu.png` /
 `autotest_newgame.png` in the save dir, and quits.
-The results file is the authoritative pass/fail channel (`SUMMARY: PASS (6/6)`
+The results file is the authoritative pass/fail channel (`SUMMARY: PASS (7/7)`
 on the last line; the process exit code is always 0). Implementation:
 `source/AutoTester.cpp` state machine, hooked from `App::Update`/`App::Draw`;
 the two test DMODs are constants at the top of that file (browser test looks
@@ -80,16 +79,81 @@ A stale `autotest_dinkc` folder from a crashed run is removed at startup
 only if its `dmod.diz` is the autotest's own. A deliberately broken check
 was confirmed to turn the run into `SUMMARY: FAIL`.
 
+`BMP32_DECODE` (December 2026, issue #12) builds four 2x2 32-bit BMPs in
+memory (BI_RGB with a zero 4th byte as MS Paint writes, BI_RGB with alpha,
+BI_BITFIELDS with a 40-byte header, a V4 header with RGBA masks) and loads
+each through both of proton's SoftSurface BMP loaders. Against the pre-fix
+SoftSurface it fails on the MS Paint case (alpha 0, an invisible image).
+
+Player data during a run: `state.dat` and `dink/continue_state.dat` are
+parked under `.autotest_bak` names and put back at cleanup; a run that was
+killed leaves them parked and the next run restores them first. The test
+games can't write continue state anyway (`App::SaveAllData` skips it while
+the autotest is active): an unfocused window gets the OS "entering
+background" message, whose save used to overwrite the player's continue
+state. Downloaded test DMODs from a killed run stay behind, though, and
+make the next run's install checks fail ("no new dmod dir found"): remove
+`coe` and `abcdefgh` from the DMOD dir by hand.
+
 Per-platform driver scripts (all honor `NO_PAUSE=1`, exit 0/1, copy artifacts
 to `script\testruns\<platform>\`, which is gitignored):
 
-- `script\TestWindows.bat` - runs `bin\winRTDink_Release GL.exe`; build first.
+- `script\TestWindows.bat` - runs `bin\winRTDink_Release GL.exe -autotest
+  -nofocus`; build first. `-nofocus` matters: Seth uses this PC while tests
+  run, and without it the window pauses as soon as it isn't in front.
+  `DMODInstallMenu.cpp` used to force Windows run-in-background OFF after
+  every download, which froze `-nofocus` runs at the next focus loss; it now
+  restores the previous setting.
 - `script\TestMac.bat` - runs the last dev build on studiomac over ssh
   (`OSX/build/Release/Dink Smallwood HD.app`, produced by BuildMac.bat).
   Requires seth logged into the mac's GUI session.
-- `script\TestLinux.bat` - runs the installed flatpak on glados over ssh with
-  `DISPLAY=:0` (glados has a real display). BuildFlatpak.bat installs the
-  flatpak; rebuild before testing or you test a stale binary.
+- `script\TestLinux.bat [x86_64|aarch64]` - runs the installed flatpak on
+  glados over ssh with `DISPLAY=:0` (glados has a real display).
+  BuildFlatpak.bat installs the flatpak; rebuild before testing or you test
+  a stale binary. `aarch64` runs the aarch64 flatpak through
+  qemu-user-static on glados (installed December 2026, glados has
+  passwordless sudo), artifacts in `testruns\linux-aarch64\`. `LINUX_HOST`
+  overrides the ssh target, e.g. a real ARM box with the flatpak installed
+  (Seth's Patchy notes on BRAIN list a Raspberry Pi 5, `pi@pi5.local`,
+  which didn't resolve from MOTHER in December 2026).
+- `script\TestAndroid.bat` (+ `.ps1`) - runs `-autotest` through adb on the
+  attached device/emulator (`-Serial` to pick), against the build already
+  installed (`AndroidGradle\BuildAndInstallDebug.bat`); parms go in as the
+  `parms` intent extra. RTDink saves to the app's external files dir, so
+  results come from `/sdcard/Android/data/com.rtsoft.rtdink/files/autotest/`
+  (run-as fallback). The debug APK builds (December 2026) but no device has
+  run the driver yet.
+- `script\TestHTML5.bat` (+ `TestHTML5.ps1`) - serves `html5\` from a local
+  HttpListener on 127.0.0.1 and loads `RTDink.html?parms=-autotest` in
+  headless Edge (own profile in `%TEMP%\rtdink_autotest_edge`). The game
+  can't write to the host, so `AutoTester.cpp`'s `EndRun()` POSTs the two
+  pngs and the results (last, the "done" signal) to `autotest_upload` on
+  the serving origin, and the page stays open; the driver closes Edge.
+  Build first with `html5\build_release.bat nopause`. The live dinknetwork
+  downloads work from the page (no CORS trouble). On web and mobile the
+  `-autotest` parm also turns on skip mode in `App::Init`, since only the
+  desktop branches did that before.
+- `script\TestIOS.bat [local]` - pushes HEAD (or a working-tree snapshot) to
+  the mac's `ios-test-build` branch, then `script/TestIOSSim.sh` there builds
+  `RTDink.xcodeproj` for the arm64 simulator (Debug, unsigned, into
+  `~/rtdink_iossim_build`), uninstalls/reinstalls on "iPad (10th
+  generation)" (`IOS_SIM_NAME` overrides; a fresh container keeps an
+  earlier crashed run's DMODs from failing the install checks), launches
+  with `-autotest` and collects from the app's `Documents/autotest/`. The
+  untracked `iOSIcons\` and `bin\curl-ca-bundle.crt` are copied over when
+  the mac lacks them. It uses the mac's proton checkout, which BuildMac and
+  TestIOS update from GitHub, so unpushed proton changes aren't tested.
+  December 2026 fixes it needed: `AutoTester.cpp` added to the iOS project,
+  the libcurl xcframework paths made absolute (`/Users/Seth/dev/Frameworks`,
+  they were relative to a different checkout depth), deployment target
+  12.0 -> 15.0 (Xcode 27's minimum), and in proton the iOS delegate moved
+  from the removed `UIAccelerometer` to CoreMotion and iOS `LogMsg` stopped
+  passing log text to `printf` as a format (the DinkC `%n` check crashed it).
+
+Screenshots: the autotest reads the framebuffer with its own `glReadPixels`
+of `GetPrimaryGLX/Y`. `SoftSurface::BlitFromScreenFixed` places its read
+with `GetScreenSizeY()`, which on iOS is smaller than the GL framebuffer, so
+its captures came out half black there.
 
 Gotcha: the Cocoa entry path on Mac never passed argv to the app; `App::Init`
 now ingests it via `_NSGetArgc/_NSGetArgv` (this also made `-game`/`-window`
@@ -165,7 +229,11 @@ have wanted.
   (proton\shared\win\utils), plus NSIS at `d:\projects\util\NSIS`.
 - It deletes local saves in `bin\dink` (save*.dat, quicksave, autosave,
   continue_state.dat) as a packaging cleanup step; expected.
-- sign.bat (in `%RT_PROJECTS%\Signing`, outside this repo) requires THREE args:
+- Signing (December 2026): the EV token is plugged into another PC (BRAIN), so the
+  script signs through `%RT_PROJECTS%\Signing\Sign-OnBrain.ps1`, which copies the
+  file there over ssh, runs sign.bat, verifies the timestamped signature and
+  copies it back. The Windows PowerShell CLIXML lines it prints are noise.
+- History: sign.bat (in `%RT_PROJECTS%\Signing`, outside this repo) requires THREE args:
   file, description, info URL (feeds signtool `/d` and `/du`). Calling it with 2
   args makes `/du` eat the filename and signing fails. Fixed July 2026: the script
   now passes the URL and aborts if signing fails.
@@ -186,6 +254,16 @@ have wanted.
   them out.
 - The script checks for the freedesktop 24.08 Platform+Sdk on glados and installs
   them `--user` if missing.
+- The manifest builds proton from GitHub at a pinned commit, NOT the local
+  checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
+  every build failed on `util/SafeDelete.h` (the October DMODCleanup change
+  needs newer proton); it now points at `cb6a6d9`. Bump it whenever RTDink
+  starts using newer proton, and push that proton commit first. Proton
+  fixes that aren't on GitHub yet are not in the flatpak.
+- The script shows only the last 5 lines of a failed build. For the real
+  error, rerun on glados with `flatpak-builder --user --force-clean
+  --build-only <scratch dir> flatpak/com.rtsoft.DinkSmallwoodHD.json` and a
+  full log.
 - The remote flatpak-builder command runs with `set -o pipefail` so the
   `| tail -5` pipe cannot hide a failed build; the script exits 1 on failure and
   0 on success, and honors `NO_PAUSE=1` to skip the final `pause` for automation.
@@ -201,7 +279,8 @@ have wanted.
   checkout (`~/projects/proton/RTDink`). The Xcode project
   (`OSX/RTDink.xcodeproj`) references `../../shared` and `../../RTSimpleApp`,
   so a sibling layout does NOT work.
-- Universal binary (arm64 + x86_64), macOS 11+. Audio is SDL2_mixer
+- Universal binary (arm64 + x86_64), macOS 12+ (was 11+ until December 2026;
+  Xcode 27 refuses deployment targets below 12.0). Audio is SDL2_mixer
   (`RT_USE_SDL_AUDIO`, the define is read by proton's AudioManagerSDL.h), no
   FMOD. Gamepads via GamepadProviderGCController (Apple GameController
   framework, in proton since July 2026; replaced GamepadProviderSDL2, which
