@@ -1,0 +1,154 @@
+@echo off
+setlocal EnableDelayedExpansion
+REM ============================================================
+REM  Dink Smallwood HD - run every automated test we have
+REM
+REM  Usage: TestAll.bat [mac] [linux] [all] [nowin]
+REM    (no args)  unit tests + the Windows -autotest smoke test
+REM    mac        also TestMac.bat (needs a BuildMac.bat build and
+REM               seth logged into the mac's GUI session)
+REM    linux      also TestLinux.bat (tests the flatpak installed on
+REM               glados, run BuildFlatpak.bat first)
+REM    all        mac + linux
+REM    nowin      skip the Windows smoke test (unit tests still run)
+REM
+REM  Unit tests (no game build needed):
+REM    dinkc_goto     tests\dinkc_goto.cpp, built with MSVC
+REM    dmod_cleanup   tests\dmod_cleanup.cpp, built with MSVC, run
+REM                   against a fresh folder in testruns\unit\fixtures
+REM    html5_loader   node tests\html5_loader.cjs (skipped without node)
+REM  The smoke tests need their builds to exist already (this script
+REM  never builds the game); see AGENTS.md.  Everything lands in
+REM  script\testruns\ (gitignored); the summary table is also written
+REM  to testruns\testall_summary.txt.
+REM  Honors NO_PAUSE=1 (passed through to the per-platform scripts).
+REM  Exits 0 if everything that ran passed, 1 otherwise.
+REM ============================================================
+
+set "SCRIPT_DIR=%~dp0"
+set "RTDINK=%SCRIPT_DIR%.."
+set "PROTON_SHARED=%SCRIPT_DIR%..\..\shared"
+set "RUNS_DIR=%SCRIPT_DIR%testruns"
+set "UNIT_DIR=%SCRIPT_DIR%testruns\unit"
+set "SUMMARY=%SCRIPT_DIR%testruns\testall_summary.txt"
+
+set RUN_WIN=1
+set RUN_MAC=0
+set RUN_LINUX=0
+:parse_args
+if "%~1"=="" goto :args_done
+if /i "%~1"=="mac" set RUN_MAC=1
+if /i "%~1"=="linux" set RUN_LINUX=1
+if /i "%~1"=="all" set RUN_MAC=1& set RUN_LINUX=1
+if /i "%~1"=="nowin" set RUN_WIN=0
+shift
+goto :parse_args
+:args_done
+
+if not exist "%RUNS_DIR%" mkdir "%RUNS_DIR%"
+if not exist "%UNIT_DIR%" mkdir "%UNIT_DIR%"
+if not exist "%UNIT_DIR%\fixtures" mkdir "%UNIT_DIR%\fixtures"
+
+set FAILED=0
+set RESULTS=
+> "%SUMMARY%" echo TestAll run %DATE% %TIME%
+
+REM ---- MSVC environment for the unit tests ----
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+set "VSDIR="
+if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -property installationPath`) do set "VSDIR=%%i"
+if not defined VSDIR set "VSDIR=C:\Program Files\Microsoft Visual Studio\18\Community"
+set "VCVARS=%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+set HAVE_CL=0
+if exist "%VCVARS%" (
+	call "%VCVARS%" >nul
+	where cl >nul 2>&1 && set HAVE_CL=1
+)
+
+REM ---- unit: dinkc_goto ----
+if "%HAVE_CL%"=="1" (
+	cl /nologo /EHsc /W3 /WX /Fe"%UNIT_DIR%\dinkc_goto.exe" /Fo"%UNIT_DIR%\\" "%RTDINK%\tests\dinkc_goto.cpp" > "%UNIT_DIR%\dinkc_goto_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record dinkc_goto FAIL "build failed, see testruns\unit\dinkc_goto_build.txt"
+	) else (
+		"%UNIT_DIR%\dinkc_goto.exe" > "%UNIT_DIR%\dinkc_goto.txt" 2>&1
+		if errorlevel 1 (call :record dinkc_goto FAIL "see testruns\unit\dinkc_goto.txt") else (call :record dinkc_goto PASS "")
+	)
+) else (
+	call :record dinkc_goto FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: dmod_cleanup ----
+if "%HAVE_CL%"=="1" (
+	cl /nologo /EHsc /W3 /WX /I "%PROTON_SHARED%" /Fe"%UNIT_DIR%\dmod_cleanup.exe" /Fo"%UNIT_DIR%\\" "%RTDINK%\tests\dmod_cleanup.cpp" > "%UNIT_DIR%\dmod_cleanup_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record dmod_cleanup FAIL "build failed, see testruns\unit\dmod_cleanup_build.txt"
+	) else (
+		REM a new empty folder each run (the test insists on "deletion-safety" in the path and only deletes inside it)
+		set "FIXTURE=%UNIT_DIR%\fixtures\deletion-safety_!RANDOM!!RANDOM!"
+		mkdir "!FIXTURE!"
+		for %%f in ("!FIXTURE!") do set "FIXTURE=%%~ff"
+		"%UNIT_DIR%\dmod_cleanup.exe" "!FIXTURE!" > "%UNIT_DIR%\dmod_cleanup.txt" 2>&1
+		if errorlevel 1 (call :record dmod_cleanup FAIL "see testruns\unit\dmod_cleanup.txt") else (call :record dmod_cleanup PASS "")
+	)
+) else (
+	call :record dmod_cleanup FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: html5_loader ----
+where node >nul 2>&1
+if errorlevel 1 (
+	call :record html5_loader SKIP "node not installed"
+) else (
+	node "%RTDINK%\tests\html5_loader.cjs" > "%UNIT_DIR%\html5_loader.txt" 2>&1
+	if errorlevel 1 (call :record html5_loader FAIL "see testruns\unit\html5_loader.txt") else (call :record html5_loader PASS "")
+)
+
+REM ---- smoke tests (they print their own results) ----
+set NO_PAUSE=1
+if "%RUN_WIN%"=="1" (
+	echo.
+	echo ==== Windows smoke test ====
+	call "%SCRIPT_DIR%TestWindows.bat"
+	if errorlevel 1 (call :record windows_autotest FAIL "see testruns\windows\autotest_results.txt") else (call :record windows_autotest PASS "")
+) else (
+	call :record windows_autotest SKIP "nowin"
+)
+if "%RUN_MAC%"=="1" (
+	echo.
+	echo ==== Mac smoke test ====
+	call "%SCRIPT_DIR%TestMac.bat"
+	if errorlevel 1 (call :record mac_autotest FAIL "see testruns\mac\autotest_results.txt") else (call :record mac_autotest PASS "")
+) else (
+	call :record mac_autotest SKIP "pass mac or all to run"
+)
+if "%RUN_LINUX%"=="1" (
+	echo.
+	echo ==== Linux smoke test ====
+	call "%SCRIPT_DIR%TestLinux.bat"
+	if errorlevel 1 (call :record linux_autotest FAIL "see testruns\linux\autotest_results.txt") else (call :record linux_autotest PASS "")
+) else (
+	call :record linux_autotest SKIP "pass linux or all to run"
+)
+
+echo.
+echo ==== TestAll summary ====
+type "%SUMMARY%"
+echo.
+if "%FAILED%"=="0" (
+	echo TESTALL: PASS
+	>> "%SUMMARY%" echo TESTALL: PASS
+	exit /b 0
+)
+echo TESTALL: FAIL
+>> "%SUMMARY%" echo TESTALL: FAIL
+exit /b 1
+
+REM ---- :record name verdict "detail" ----
+:record
+set "LINE=%~2  %~1"
+if not "%~3"=="" set "LINE=!LINE!  (%~3)"
+>> "%SUMMARY%" echo !LINE!
+echo [%~2] %~1 %~3
+if /i "%~2"=="FAIL" set FAILED=1
+exit /b 0

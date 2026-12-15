@@ -779,6 +779,7 @@ enum eDinkGameState
 extern DinkGlobals g_dglo;
 extern DinkGlobalsStatic g_dglos; //static data, made to write/read from disk
 extern string g_lastSaveSlotFileSaved;
+extern void (*g_pDinkCDebugHook)(const char *pText); //if set, gets every DinkC debug() line (used by -autotest)
 
 bool load_game_small(int num, char * line, int *mytime);
 void InitDinkPaths(string gamePath, string gameDir, string dmodGameDir);

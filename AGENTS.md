@@ -17,6 +17,21 @@ Project operating instructions for AI assistants working in this repository.
 - Run relevant automated tests after finishing changes to guard against regressions.
 - If tests cannot be run or do not exist, state that clearly in the handoff and describe any manual verification performed.
 
+### Running everything (`script\TestAll.bat`, December 2026)
+
+`script\TestAll.bat` runs every automated test and prints a PASS/FAIL/SKIP
+table (also written to `script\testruns\testall_summary.txt`), exit 0/1:
+the unit tests (`dinkc_goto` and `dmod_cleanup` built with MSVC, plus
+`node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`
+or `all` to also run TestMac/TestLinux (they need their builds and machines,
+see below), `nowin` to skip the Windows game run. It never builds the game:
+build first. The `dmod_cleanup` exe only accepts a fixture path containing
+`deletion-safety`; TestAll makes a fresh one per run under
+`script\testruns\unit\fixtures\` (gitignored, never deleted by the script).
+Still missing: Android, iOS, HTML5 game runs and Linux aarch64. The iOS
+project (`RTDink.xcodeproj`) doesn't list `AutoTester.cpp` although `App.cpp`
+calls it, so the iOS build likely fails to link until it's added (unverified).
+
 ### DinkC goto regression
 
 `tests/dinkc_goto.cpp` checks label lookup without a game build. From the
@@ -41,15 +56,29 @@ The game has a self-driving smoke test: `dink -autotest` (implies `-window` and
 `-skip`, forces a 1024x768 window) runs one scripted session that screenshots
 the main menu, installs a DMOD through the live dinknetwork.com browser
 pipeline, installs a DMOD from a URL, starts a new game and screenshots it,
-deletes everything it installed (saves/continue state are preserved via
-backup+restore), writes `autotest/autotest_results.txt` plus
-`autotest_mainmenu.png` / `autotest_newgame.png` in the save dir, and quits.
-The results file is the authoritative pass/fail channel (`SUMMARY: PASS (5/5)`
+plays a throwaway DinkC test DMOD (below), deletes everything it installed
+(saves/continue state are preserved via backup+restore), writes
+`autotest/autotest_results.txt` plus `autotest_mainmenu.png` /
+`autotest_newgame.png` in the save dir, and quits.
+The results file is the authoritative pass/fail channel (`SUMMARY: PASS (6/6)`
 on the last line; the process exit code is always 0). Implementation:
 `source/AutoTester.cpp` state machine, hooked from `App::Update`/`App::Draw`;
 the two test DMODs are constants at the top of that file (browser test looks
 up "Cycles of Evil" in the live list; URL test downloads the 24K
 `abcdefgh.dmod`, plain http because the Mac build's NetHTTP has no TLS).
+
+DinkC script checks (`DINKC_SCRIPTS`, December 2026): the script lives in
+`source/AutoTesterDinkC.h` as a string, so it needs no packaging on any
+platform. The autotest writes it out as `dmods/autotest_dinkc/` (`dmod.diz` +
+`story/start.c`; the base game supplies the rest), plays it like the DMOD
+menu does, and reads its `debug("DINKC_TEST: PASS <check>")` lines through
+`g_pDinkCDebugHook` (dink.cpp calls it for every DinkC `debug()` line).
+Every name in `AUTOTEST_DINKC_CHECKS` must pass and the script must print
+`DINKC_TEST: done`; per-check `DINKC_CHECK:` lines go into the results
+file. To cover a new engine fix, add a check there (the header says how).
+A stale `autotest_dinkc` folder from a crashed run is removed at startup
+only if its `dmod.diz` is the autotest's own. A deliberately broken check
+was confirmed to turn the run into `SUMMARY: FAIL`.
 
 Per-platform driver scripts (all honor `NO_PAUSE=1`, exit 0/1, copy artifacts
 to `script\testruns\<platform>\`, which is gitignored):

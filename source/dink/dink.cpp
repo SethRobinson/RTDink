@@ -75,6 +75,7 @@ Surface g_onePixelSurf; //used for drawing blocks of color
 
 SoundBankDummy soundbank[num_soundbanks+1];
 soundstruct soundinfo[num_soundbanks+1];
+void (*g_pDinkCDebugHook)(const char *pText) = NULL; //lets -autotest see DinkC debug() output
 seth_sound g_soundInfo[max_sounds];
 
 player_short_info short_play;
@@ -8630,6 +8631,7 @@ pass:
 			{
 				decipher_string(slist[0], script);       
 				LogMsg("%s", slist[0]); //script text is not a format string
+				if (g_pDinkCDebugHook) g_pDinkCDebugHook(slist[0]);
 			}
 
 			strcpy_safe(pLineIn, h);  

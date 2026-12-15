@@ -12,9 +12,12 @@
 #include "GUI/DMODMenu.h"
 #include "GUI/DMODInstallMenu.h"
 #include "GUI/PauseMenu.h"
+#include "GUI/GameMenu.h"
+#include "AutoTesterDinkC.h"
 #include "Entity/EntityUtils.h"
 #include "Renderer/SoftSurface.h"
 #include <cstdio>
+#include <cstring>
 
 //The two test DMODs.  The browser test looks this name up in the live dinknetwork.com list, so it
 //must match the "Title" field of the api response exactly (case-insensitive).  Keep both small.
@@ -41,18 +44,25 @@ enum eAutoTestStep
 	STEP_WAIT_NEWGAME,
 	STEP_SHOT_NEWGAME,
 	STEP_QUIT_GAME,
+	STEP_START_DINKC,
+	STEP_WAIT_DINKC,
+	STEP_QUIT_DINKC,
 	STEP_RECOVER,
 	STEP_CLEANUP,
 	STEP_FINISH,
 	STEP_DONE
 };
 
-//the five headline tests reported in the results file
+//the six headline tests reported in the results file
 const char *TEST_MAINMENU_SHOT = "MAINMENU_SCREENSHOT";
 const char *TEST_BROWSER_INSTALL = "BROWSER_DMOD_INSTALL";
 const char *TEST_URL_INSTALL = "URL_DMOD_INSTALL";
 const char *TEST_NEWGAME_SHOT = "NEWGAME_SCREENSHOT";
+const char *TEST_DINKC = "DINKC_SCRIPTS";
 const char *TEST_CLEANUP = "CLEANUP";
+const int TOTAL_HEADLINE_TESTS = 6;
+
+const char *DINKC_LINE_PREFIX = "DINKC_TEST: ";
 
 static bool s_bActive = false;
 static eAutoTestStep s_step = STEP_INACTIVE;
@@ -74,6 +84,10 @@ static vector<string> s_installedDmodDirs; //dirs we created, to delete in clean
 static bool s_bContinueStateExistedAtStart = false;
 static bool s_bRenamedStateDat = false;
 static string s_savedLastPath;
+
+//DinkC script test
+static vector<string> s_dinkcLines;   //every "DINKC_TEST: " debug() line the script printed, prefix stripped
+static bool s_bDinkCRecorded = false;
 
 //per-attempt scratch
 static string s_browserDmodURL;
@@ -222,10 +236,117 @@ static void StartRecovery(eAutoTestStep afterStep)
 	SetStep(STEP_RECOVER);
 }
 
+static void OnDinkCDebug(const char *pText)
+{
+	if (!pText) return;
+	string line = pText;
+	size_t prefixLen = strlen(DINKC_LINE_PREFIX);
+	if (line.compare(0, prefixLen, DINKC_LINE_PREFIX) != 0) return;
+	s_dinkcLines.push_back(line.substr(prefixLen));
+}
+
+//true if the script printed "<verdict> <check>", followed by the end of the line or a space
+static bool DinkCLineSeen(const string &verdict, const string &check)
+{
+	string want = verdict + " " + check;
+	for (unsigned int i = 0; i < s_dinkcLines.size(); i++)
+	{
+		const string &line = s_dinkcLines[i];
+		if (line.compare(0, want.size(), want) == 0 && (line.size() == want.size() || line[want.size()] == ' '))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool WriteTextFile(const string &fileName, const char *pText)
+{
+	FILE *fp = fopen(fileName.c_str(), "wb");
+	if (!fp) return false;
+	size_t len = strlen(pText);
+	bool bOK = fwrite(pText, 1, len, fp) == len;
+	if (fclose(fp) != 0) bOK = false;
+	return bOK;
+}
+
+static bool FileStartsWith(const string &fileName, const char *pText)
+{
+	FILE *fp = fopen(fileName.c_str(), "rb");
+	if (!fp) return false;
+	size_t len = strlen(pText);
+	string data(len, '\0');
+	size_t got = fread(&data[0], 1, len, fp);
+	fclose(fp);
+	return got == len && data == pText;
+}
+
+//writes the throwaway DMOD (dmod.diz + story/start.c) the DinkC test plays
+static bool WriteDinkCTestDMOD(string &errorOut)
+{
+	string dmodDir = GetDMODRootPath() + AUTOTEST_DINKC_DMOD_DIR;
+	CreateDirectoryRecursively(GetDMODRootPath(), string(AUTOTEST_DINKC_DMOD_DIR) + "/story");
+
+	if (!WriteTextFile(dmodDir + "/dmod.diz", AUTOTEST_DINKC_DIZ)
+		|| !WriteTextFile(dmodDir + "/story/start.c", AUTOTEST_DINKC_START_C))
+	{
+		errorOut = "couldn't write the test DMOD to " + dmodDir;
+		return false;
+	}
+	return true;
+}
+
+//scores what the script printed and records the DINKC_SCRIPTS result, once
+static void FinishDinkCTest(const string &abortReason)
+{
+	if (s_bDinkCRecorded) return;
+	s_bDinkCRecorded = true;
+
+	const int checkCount = (int)(sizeof(AUTOTEST_DINKC_CHECKS) / sizeof(AUTOTEST_DINKC_CHECKS[0]));
+	int passed = 0;
+	string problems;
+
+	for (int i = 0; i < checkCount; i++)
+	{
+		string check = AUTOTEST_DINKC_CHECKS[i];
+		const char *pVerdict = "MISSING";
+		if (DinkCLineSeen("FAIL", check)) pVerdict = "FAIL";
+		else if (DinkCLineSeen("PASS", check)) { pVerdict = "PASS"; passed++; }
+
+		AppendToResults("DINKC_CHECK: " + check + " " + pVerdict);
+		if (string(pVerdict) != "PASS") problems += check + " " + ToLowerCaseString(pVerdict) + "; ";
+	}
+
+	//any FAIL line fails the run, even for a name that isn't in the list; copy them out for detail
+	bool bDone = false;
+	bool bFailLines = false;
+	for (unsigned int i = 0; i < s_dinkcLines.size(); i++)
+	{
+		if (s_dinkcLines[i] == "done") bDone = true;
+		if (s_dinkcLines[i].compare(0, 5, "FAIL ") == 0)
+		{
+			bFailLines = true;
+			AppendToResults("DINKC_LINE: " + s_dinkcLines[i]);
+		}
+	}
+
+	if (!bDone) problems += "script never reached its end; ";
+	if (!abortReason.empty()) problems += abortReason + "; ";
+
+	bool bOK = problems.empty() && !bFailLines;
+	string detail = toString(passed) + "/" + toString(checkCount) + " checks passed";
+	if (!problems.empty()) detail += ", " + problems.substr(0, problems.size() - 2);
+	RecordTestResult(TEST_DINKC, bOK, detail);
+}
+
 static void DoCleanup()
 {
 	bool bCleanupOK = true;
 	string detail;
+
+	FinishDinkCTest("test never ran"); //no-op if it already recorded a result
+	g_pDinkCDebugHook = NULL;
+	InitDinkPaths(GetBaseAppPath(), "dink", ""); //back to the base game, the test DMOD is about to go
 
 	for (unsigned int i = 0; i < s_installedDmodDirs.size(); i++)
 	{
@@ -267,7 +388,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 1");
+	AppendToResults("AUTOTEST_VERSION: 2"); //2 added DINKC_SCRIPTS
 	AppendToResults("PLATFORM: " + PlatformIDAsString(GetEmulatedPlatformID()));
 	AppendToResults("APP_VERSION: " + GetApp()->GetVersionString());
 
@@ -291,14 +412,26 @@ void AutoTesterInit()
 	{
 		//a stray .dmod (file or parm) would hijack the main menu with an install we didn't script
 		AppendToResults("ABORT: a .dmod install is already pending (stray file or command line parm), can't test");
-		AppendToResults("SUMMARY: FAIL (0/5)");
+		AppendToResults("SUMMARY: FAIL (0/" + toString(TOTAL_HEADLINE_TESTS) + ")");
 		SetStep(STEP_DONE);
 		GetApp()->OnExitApp(NULL);
 		return;
 	}
 
 	s_bContinueStateExistedAtStart = FileExists(GetSavePath() + "dink/continue_state.dat");
+
+	//a run that crashed or was killed can leave the DinkC test DMOD behind; remove it first so it is
+	//neither part of the baseline nor mistaken for a fresh install
+	string staleDinkCDir = GetDMODRootPath() + AUTOTEST_DINKC_DMOD_DIR;
+	if (FileStartsWith(staleDinkCDir + "/dmod.diz", AUTOTEST_DINKC_DIZ)) //never touch a real DMOD that happens to share the name
+	{
+		RemoveInstalledDMOD(GetDMODRootPath(), staleDinkCDir, GetBaseAppPath());
+	}
+
 	s_baselineDmodDirs = GetDirectoriesAtPath(GetDMODRootPath());
+	s_dinkcLines.clear();
+	s_bDinkCRecorded = false;
+	g_pDinkCDebugHook = OnDinkCDebug;
 
 	LogMsg("AUTOTEST: starting, output dir is %s", s_outDir.c_str());
 	SetStep(STEP_WAIT_MAINMENU);
@@ -614,7 +747,7 @@ void AutoTesterUpdate()
 			if (!pBtn)
 			{
 				RecordTestResult(TEST_NEWGAME_SHOT, false, "no New button on main menu");
-				SetStep(STEP_CLEANUP);
+				SetStep(STEP_START_DINKC);
 				break;
 			}
 			FireButton(pBtn);
@@ -632,7 +765,7 @@ void AutoTesterUpdate()
 		if (StepTimedOut(60000))
 		{
 			RecordTestResult(TEST_NEWGAME_SHOT, false, "game never reached playing state");
-			StartRecovery(STEP_CLEANUP);
+			StartRecovery(STEP_START_DINKC);
 		}
 		break;
 
@@ -679,12 +812,81 @@ void AutoTesterUpdate()
 
 		if (ConditionHeldFor(MainMenuIsReady(), 1000))
 		{
-			SetStep(STEP_CLEANUP);
+			SetStep(STEP_START_DINKC);
 			break;
 		}
 		if (StepTimedOut(20000))
 		{
-			SetStep(STEP_CLEANUP); //cleanup doesn't need the menu anyway
+			SetStep(STEP_START_DINKC); //it can start without the menu
+		}
+		break;
+
+	case STEP_START_DINKC:
+	{
+		//write the test DMOD and play it the way the DMOD menu does
+		string error;
+		if (!WriteDinkCTestDMOD(error))
+		{
+			FinishDinkCTest(error);
+			SetStep(STEP_CLEANUP);
+			break;
+		}
+		s_installedDmodDirs.push_back(AUTOTEST_DINKC_DMOD_DIR); //cleanup deletes it
+		s_dinkcLines.clear();
+
+		InitDinkPaths(GetBaseAppPath(), "dink", GetDMODRootPath() + AUTOTEST_DINKC_DMOD_DIR);
+
+		Entity *pMenu = FindMenu("MainMenu");
+		Entity *pParent = pMenu ? pMenu->GetParent() : GetGUIRoot();
+		if (pMenu)
+		{
+			DisableAllButtonsEntity(pMenu);
+			SlideScreen(pMenu, false);
+			pMenu->SetName("MainMenuDelete");
+			GetMessageManager()->CallEntityFunction(pMenu, 500, "OnDelete", NULL);
+		}
+		GameCreate(pParent, 0, "");
+		SetStep(STEP_WAIT_DINKC);
+		break;
+	}
+
+	case STEP_WAIT_DINKC:
+	{
+		bool bDone = false;
+		for (unsigned int i = 0; i < s_dinkcLines.size(); i++)
+		{
+			if (s_dinkcLines[i] == "done") bDone = true;
+		}
+
+		if (bDone)
+		{
+			FinishDinkCTest("");
+			SetStep(STEP_QUIT_DINKC);
+			break;
+		}
+		if (StepTimedOut(TIMEOUT_DEFAULT_MS))
+		{
+			FinishDinkCTest("timed out waiting for the script");
+			SetStep(STEP_QUIT_DINKC);
+		}
+		break;
+	}
+
+	case STEP_QUIT_DINKC:
+
+		if (!s_bStepEntryDone)
+		{
+			s_bStepEntryDone = true;
+			if (GetDinkGameState() == DINK_GAME_STATE_PLAYING && FindMenu("GameMenu"))
+			{
+				DinkQuitGame(); //no continue_state.dat; brings up the DMOD menu since a DMOD is loaded
+			}
+		}
+
+		//the DMOD menu (or the main menu) means the game is gone; cleanup takes it from there
+		if (ConditionHeldFor(FindMenu("DMODMenu") != NULL || MainMenuIsReady(), 1000) || StepTimedOut(20000))
+		{
+			SetStep(STEP_CLEANUP);
 		}
 		break;
 

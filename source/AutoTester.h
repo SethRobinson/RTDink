@@ -3,8 +3,10 @@
 //  ------------------------------------------------------------
 //  Runs a scripted sequence in one app session:  screenshot the main
 //  menu, install a DMOD through the live browser pipeline, install a
-//  DMOD from a URL, start a new game and screenshot it, clean up all
-//  residue, write autotest/autotest_results.txt and quit.
+//  DMOD from a URL, start a new game and screenshot it, play a
+//  throwaway DMOD whose DinkC script checks engine behavior (see
+//  AutoTesterDinkC.h), clean up all residue, write
+//  autotest/autotest_results.txt and quit.
 //  See AGENTS.md for how the per-platform Test*.bat scripts use this.
 //  ***************************************************************
 

@@ -2624,6 +2624,7 @@
     <ClInclude Include="..\..\shared\win\WinUtils.h" />
     <ClInclude Include="..\source\App.h" />
     <ClInclude Include="..\source\AutoTester.h" />
+    <ClInclude Include="..\source\AutoTesterDinkC.h" />
     <ClInclude Include="..\source\Component\ActionButtonComponent.h" />
     <ClInclude Include="..\source\Component\CursorComponent.h" />
     <ClInclude Include="..\source\Component\DragControlComponent.h" />

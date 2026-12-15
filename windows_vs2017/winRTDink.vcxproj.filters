@@ -849,6 +849,9 @@
     <ClInclude Include="..\source\AutoTester.h">
       <Filter>source</Filter>
     </ClInclude>
+    <ClInclude Include="..\source\AutoTesterDinkC.h">
+      <Filter>source</Filter>
+    </ClInclude>
     <ClInclude Include="..\source\GUI\AboutMenu.h">
       <Filter>source\GUI</Filter>
     </ClInclude>
