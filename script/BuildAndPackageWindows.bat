@@ -52,8 +52,9 @@ set CL=/DRT_SCRIPT_BUILD
 echo "Waiting 5 seconds "
 timeout 5
 
-REM sign.bat needs three parms: file, description, and info URL (it feeds /d and /du)
-call %RT_PROJECTS%\Signing\sign.bat %C_TARGET_EXE% "Dink Smallwood HD" https://www.rtsoft.com
+REM The EV signing token lives in BRAIN: Sign-OnBrain.ps1 copies the file there over ssh, runs
+REM sign.bat on it, verifies the timestamped signature and copies it back (Dec 2026)
+call :SignOnBrain %C_TARGET_EXE%
 if errorlevel 1 (
     echo.
     echo ****************************************************
@@ -102,7 +103,7 @@ set d_fname=%C_FILENAME%
 echo "Waiting 5 seconds because NSIS does something and ruins the signing if I don't"
 timeout 5
 
-call %RT_PROJECTS%\Signing\sign.bat %C_FILENAME% "Dink Smallwood HD" https://www.rtsoft.com
+call :SignOnBrain %C_FILENAME%
 if errorlevel 1 (
     echo.
     echo ****************************************************
@@ -154,3 +155,9 @@ cd builds\win
 copy "..\..\..\bin\dmods\info.txt" dmods
 
 pause
+
+goto :eof
+
+:SignOnBrain
+powershell -NoProfile -ExecutionPolicy Bypass -File "%RT_PROJECTS%\Signing\Sign-OnBrain.ps1" -File "%~1" -Description "Dink Smallwood HD" -Url https://www.rtsoft.com
+exit /b %errorlevel%
