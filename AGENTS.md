@@ -17,6 +17,24 @@ Project operating instructions for AI assistants working in this repository.
 - Run relevant automated tests after finishing changes to guard against regressions.
 - If tests cannot be run or do not exist, state that clearly in the handoff and describe any manual verification performed.
 
+### DinkC goto regression
+
+`tests/dinkc_goto.cpp` checks label lookup without a game build. From the
+RTDink dir: `cl /EHsc /W3 /WX tests\dinkc_goto.cpp` (VS dev prompt) or
+`g++ -std=c++11 -Wall -Wextra -Werror tests/dinkc_goto.cpp -o dinkc_goto`,
+then run the executable (exit code 0 = pass; build it outside the repo or
+delete it afterwards).
+Keep the colon in the match for both semicolon-terminated and bare goto
+targets; otherwise a command or longer label with the same prefix can win.
+
+In-game DinkC checks: a throwaway DMOD folder holding only `dmod.diz` and
+`story/start.c` (base game data fills in the rest) runs with
+`-game <abs path> -window -nofocus`, and `debug("...")` lines report
+results. Gotcha: on Windows `log.txt` is written through a buffered
+`FILE*`, so killing the process loses it, and a clean quit saves state
+(`last_saved_path`, continue data). Capture the `OutputDebugString`
+copy instead (a DBWIN_BUFFER listener) and kill the process.
+
 ### Automated smoke test (`-autotest`, added July 2026)
 
 The game has a self-driving smoke test: `dink -autotest` (implies `-window` and

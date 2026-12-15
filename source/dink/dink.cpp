@@ -1,5 +1,6 @@
 #include "PlatformPrecomp.h"
 #include "dink.h"
+#include "DinkCGotoLabel.h"
 #include "FFReader.h"
 #include "../GUI/GameMenu.h"
 #include <cstdlib>
@@ -3767,64 +3768,44 @@ bool locate(int script, char proc[20])
 	return(false);
 }
 
-bool locate_goto(char proc[50], int script)
+bool locate_goto(const char *proc, int script)
 {
+	const std::string label = DinkC::GotoLabel(proc);
+	if (label.empty())
+	{
+		LogMsg("ERROR: Empty goto label in %s.", g_scriptInstance[script]->name);
+		return false;
+	}
+
 	g_scriptInstance[script]->current = 0;
-	
-	int procLen = (int)strlen(proc);
-	
-	if (proc[procLen - 1] == ';')
-	{
-		proc[procLen - 1] = ':';
-	}
-	else
-	{
-	//just add it
-		proc[procLen] = ':';
-		proc[procLen + 1] = 0;
-	}
-	
-	ScriptPosition *pScriptPos = g_scriptAccelerator[script].GetPositionByName(proc);
+	ScriptPosition *pScriptPos = g_scriptAccelerator[script].GetPositionByName(label);
 
 	if (pScriptPos)
 	{
-		//LogMsg("Did fast lookup of %s", proc);
-		//found it, nice shortcut 
 		g_scriptInstance[script]->current = pScriptPos->current;
 		g_scriptInstance[script]->skipnext = false;
 		g_scriptInstance[script]->onlevel = 0;
 		g_scriptInstance[script]->level = 0;
 		return true;
-
 	}
+
 	char line[512];
-
-
-	//  Msg("locate is looking for %s", proc);
-
-	while(read_next_line(script, line))
+	while (read_next_line(script, line))
 	{
 		strip_beginning_spaces(line);
 
-#pragma warning(suppress:4996) //this actually calls our own strnicmp, not the deprecated CRT one.  Non MSVC compilers ignore unknown pragmas
-		if (strnicmp(line, proc, procLen) == 0)
+		if (DinkC::MatchesGotoLabel(line, label))
 		{
-			//if (debug_mode) LogMsg("Found goto : Line is %s, word is %s.", line, ev[1]);
-
 			g_scriptInstance[script]->skipnext = false;
 			g_scriptInstance[script]->onlevel = 0;
 			g_scriptInstance[script]->level = 0;
-			
-			//add it for faster look-up nexttime
-			g_scriptAccelerator[script].AddPosition(proc, g_scriptInstance[script]->current);
-
-			return(true);
+			g_scriptAccelerator[script].AddPosition(label, g_scriptInstance[script]->current);
+			return true;
 		}
-
 	}
-	LogMsg("ERROR:  Cannot goto %s in %s.", proc, g_scriptInstance[script]->name);
-	return(false);
 
+	LogMsg("ERROR:  Cannot goto %s in %s.", label.c_str(), g_scriptInstance[script]->name);
+	return false;
 }
 
 void decipher(char *crap, int script)

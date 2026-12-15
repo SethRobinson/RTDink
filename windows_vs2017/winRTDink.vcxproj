@@ -2631,6 +2631,7 @@
     <ClInclude Include="..\source\Component\FPSControlComponent.h" />
     <ClInclude Include="..\source\Component\InventoryComponent.h" />
     <ClInclude Include="..\source\dink\dink.h" />
+    <ClInclude Include="..\source\dink\DinkCGotoLabel.h" />
     <ClInclude Include="..\source\dink\FFReader.h" />
     <ClInclude Include="..\source\dink\misc_util.h" />
     <ClInclude Include="..\source\dink\ScriptAccelerator.h" />

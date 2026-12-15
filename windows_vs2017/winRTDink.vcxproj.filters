@@ -912,6 +912,9 @@
     <ClInclude Include="..\source\Component\InventoryComponent.h">
       <Filter>source\Component</Filter>
     </ClInclude>
+    <ClInclude Include="..\source\dink\DinkCGotoLabel.h">
+      <Filter>source\Dink</Filter>
+    </ClInclude>
     <ClInclude Include="..\source\dink\dink.h">
       <Filter>source\Dink</Filter>
     </ClInclude>
