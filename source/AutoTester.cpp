@@ -63,7 +63,7 @@ const char *TEST_URL_INSTALL = "URL_DMOD_INSTALL";
 const char *TEST_NEWGAME_SHOT = "NEWGAME_SCREENSHOT";
 const char *TEST_DINKC = "DINKC_SCRIPTS";
 const char *TEST_CLEANUP = "CLEANUP";
-const char *TEST_BMP32 = "BMP32_DECODE";
+const char *TEST_BMP = "BMP_DECODE";
 const int TOTAL_HEADLINE_TESTS = 7;
 
 const char *DINKC_LINE_PREFIX = "DINKC_TEST: ";
@@ -130,83 +130,176 @@ static void RecordTestResult(const string &testName, bool bPass, const string &d
 	if (bPass) s_testsPassed++; else s_testsFailed++;
 }
 
-//32 bit BMP decoding (proton's SoftSurface, RTDink issue #12), checked in memory so it needs no files.
-//Each case is a 2x2 image, top row red + green, bottom row blue + white, loaded through both of
-//SoftSurface's BMP loaders (Dink uses the checkerboard one).  The cases are what real tools write:
-//BI_RGB with the 4th byte zero (MS Paint), BI_RGB with alpha there (old Dink content), BI_BITFIELDS
-//with a 40 byte header (three masks, no alpha), and a V4 header with RGBA masks and alpha.
+//BMP decoding (proton's SoftSurface, RTDink issue #12 and what followed it), checked in memory so it needs no files.
+//Each case is a 2x2 image, top row red + green, bottom row blue + white, loaded through both of SoftSurface's
+//BMP loaders (Dink uses the checkerboard one).  The cases are what real tools write: 32 bit BI_RGB with the 4th
+//byte zero (MS Paint) or alpha there (old Dink content), 32 bit BI_BITFIELDS with a 40 byte header (three masks,
+//no alpha) or a V4 header with RGBA masks, 16 bit BI_RGB (X1R5G5B5), 16 bit BI_BITFIELDS R5G6B5 and A4R4G4B4,
+//and top-down files (a negative height) at 8, 16, 24 and 32 bits.  16 bit channels widen by shifting (31 -> 248),
+//as the loaders always did.
 static void PutLE16(vector<uint8> &v, int pos, uint16 val) { v[pos] = uint8(val); v[pos + 1] = uint8(val >> 8); }
 static void PutLE32(vector<uint8> &v, int pos, uint32 val) { for (int i = 0; i < 4; i++) v[pos + i] = uint8(val >> (i * 8)); }
 
-static vector<uint8> MakeTestBMP32(uint32 headerSize, uint32 compression, const uint32 *pMasks, int maskCount,
-	const uint32 *pBottomUpPixels)
+enum eBMPTestFormat { BMPT_BGRA32, BMPT_RGBA32, BMPT_BGR24, BMPT_PAL8, BMPT_X555, BMPT_565, BMPT_ARGB4444 };
+
+struct BMPTestCase
 {
-	int extraMasks = (headerSize == 40 && compression == 3) ? maskCount * 4 : 0; //masks follow a 40 byte header
-	int pixelOffset = 14 + headerSize + extraMasks;
-	vector<uint8> v(pixelOffset + 16, 0);
+	const char *name;
+	eBMPTestFormat format;
+	uint32 headerSize;
+	uint32 compression;
+	bool bAlpha;
+	bool bTopDown;
+};
+
+static uint8 TruncTo(uint8 c, int bits) { return uint8((c >> (8 - bits)) << (8 - bits)); }
+
+static int BMPTestBitCount(eBMPTestFormat f)
+{
+	switch (f)
+	{
+	case BMPT_BGRA32: case BMPT_RGBA32: return 32;
+	case BMPT_BGR24: return 24;
+	case BMPT_PAL8: return 8;
+	default: return 16;
+	}
+}
+
+//the raw file value of pixel i (0-3, top-down image order) and what the loader should turn it into
+static uint32 EncodeBMPTestPixel(const BMPTestCase &tc, int i, const glColorBytes &col, glColorBytes &expected)
+{
+	const uint8 alpha8[4] = { 128, 255, 64, 255 };
+	const uint8 alpha4[4] = { 8, 15, 4, 15 }; //widened by scaling: 136, 255, 68, 255
+	const uint8 alpha4Expected[4] = { 136, 255, 68, 255 };
+	expected = glColorBytes(col.r, col.g, col.b, 255);
+
+	switch (tc.format)
+	{
+	case BMPT_BGRA32: //BGRA in memory, which is 0xAARRGGBB little endian
+	{
+		uint32 a = tc.bAlpha ? alpha8[i] : 0;
+		if (tc.bAlpha) expected.a = alpha8[i];
+		return (a << 24) | (uint32(col.r) << 16) | (uint32(col.g) << 8) | uint32(col.b);
+	}
+	case BMPT_RGBA32: //RGBA masks: R in the top byte, A in the bottom one
+	{
+		uint32 a = tc.bAlpha ? alpha8[i] : 0;
+		if (tc.bAlpha) expected.a = alpha8[i];
+		return (uint32(col.r) << 24) | (uint32(col.g) << 16) | (uint32(col.b) << 8) | a;
+	}
+	case BMPT_BGR24:
+		return (uint32(col.r) << 16) | (uint32(col.g) << 8) | uint32(col.b);
+	case BMPT_PAL8:
+		return uint32(i + 1); //palette entries 1-4 are the four colors
+	case BMPT_X555:
+		expected = glColorBytes(TruncTo(col.r, 5), TruncTo(col.g, 5), TruncTo(col.b, 5), 255);
+		return (uint32(col.r >> 3) << 10) | (uint32(col.g >> 3) << 5) | uint32(col.b >> 3);
+	case BMPT_565:
+		expected = glColorBytes(TruncTo(col.r, 5), TruncTo(col.g, 6), TruncTo(col.b, 5), 255);
+		return (uint32(col.r >> 3) << 11) | (uint32(col.g >> 2) << 5) | uint32(col.b >> 3);
+	case BMPT_ARGB4444:
+		expected = glColorBytes(TruncTo(col.r, 4), TruncTo(col.g, 4), TruncTo(col.b, 4), alpha4Expected[i]);
+		return (uint32(alpha4[i]) << 12) | (uint32(col.r >> 4) << 8) | (uint32(col.g >> 4) << 4) | uint32(col.b >> 4);
+	}
+	return 0;
+}
+
+static vector<uint8> MakeTestBMP(const BMPTestCase &tc, const glColorBytes *pColors, glColorBytes *pExpected)
+{
+	const int bitCount = BMPTestBitCount(tc.format);
+	const int bytesPerPixel = bitCount / 8;
+	const int rowBytes = ((2 * bitCount + 31) / 32) * 4;
+	const int paletteColors = tc.format == BMPT_PAL8 ? 5 : 0;
+
+	uint32 masks[4] = { 0, 0, 0, 0 };
+	int maskCount = 0;
+	if (tc.compression == 3)
+	{
+		switch (tc.format)
+		{
+		case BMPT_BGRA32: masks[0] = 0x00FF0000; masks[1] = 0x0000FF00; masks[2] = 0x000000FF; maskCount = 3; break;
+		case BMPT_RGBA32: masks[0] = 0xFF000000; masks[1] = 0x00FF0000; masks[2] = 0x0000FF00; masks[3] = 0x000000FF; maskCount = 4; break;
+		case BMPT_565: masks[0] = 0xF800; masks[1] = 0x07E0; masks[2] = 0x001F; maskCount = 3; break;
+		case BMPT_ARGB4444: masks[0] = 0x0F00; masks[1] = 0x00F0; masks[2] = 0x000F; masks[3] = 0xF000; maskCount = 4; break;
+		default: break;
+		}
+	}
+
+	int extraMasks = (tc.headerSize == 40 && tc.compression == 3) ? maskCount * 4 : 0; //masks follow a 40 byte header
+	int pixelOffset = 14 + tc.headerSize + extraMasks + paletteColors * 4;
+	vector<uint8> v(pixelOffset + rowBytes * 2, 0);
 	v[0] = 'B'; v[1] = 'M';
 	PutLE32(v, 2, (uint32)v.size());
 	PutLE32(v, 10, (uint32)pixelOffset);
-	PutLE32(v, 14, headerSize);
+	PutLE32(v, 14, tc.headerSize);
 	PutLE32(v, 18, 2); //width
-	PutLE32(v, 22, 2); //height, positive = bottom-up
+	PutLE32(v, 22, tc.bTopDown ? uint32(-2) : 2u); //height, negative = top-down rows
 	PutLE16(v, 26, 1);
-	PutLE16(v, 28, 32);
-	PutLE32(v, 30, compression);
-	PutLE32(v, 34, 16);
-	for (int i = 0; i < maskCount; i++) PutLE32(v, 14 + 40 + i * 4, pMasks[i]); //same spot for both header kinds
-	for (int i = 0; i < 4; i++) PutLE32(v, pixelOffset + i * 4, pBottomUpPixels[i]);
+	PutLE16(v, 28, uint16(bitCount));
+	PutLE32(v, 30, tc.compression);
+	PutLE32(v, 34, uint32(rowBytes * 2));
+	PutLE32(v, 46, uint32(paletteColors));
+	for (int i = 0; i < maskCount; i++) PutLE32(v, 14 + 40 + i * 4, masks[i]); //same spot for both header kinds
+	for (int i = 1; i < paletteColors; i++) //BGRX entries, entry 0 stays black
+	{
+		const glColorBytes &c = pColors[i - 1];
+		PutLE32(v, 14 + tc.headerSize + i * 4, (uint32(c.r) << 16) | (uint32(c.g) << 8) | uint32(c.b));
+	}
+
+	for (int i = 0; i < 4; i++)
+	{
+		int row = i / 2, x = i % 2;
+		int fileRow = tc.bTopDown ? row : 1 - row;
+		uint32 raw = EncodeBMPTestPixel(tc, i, pColors[i], pExpected[i]);
+		for (int b = 0; b < bytesPerPixel; b++) v[pixelOffset + fileRow * rowBytes + x * bytesPerPixel + b] = uint8(raw >> (b * 8));
+	}
 	return v;
 }
 
-static bool CheckBMP32Decode(string &detail)
+static bool CheckBMPDecode(string &detail)
 {
-	//expected, top-down: red, green / blue, white
-	const glColorBytes want[4] = { glColorBytes(255, 0, 0, 255), glColorBytes(0, 255, 0, 255), glColorBytes(0, 0, 255, 255), glColorBytes(255, 255, 255, 255) };
-	const uint8 alphaCase[4] = { 128, 255, 64, 255 }; //for the cases that carry alpha
-
-	for (int c = 0; c < 4; c++)
+	const glColorBytes colors[4] = { glColorBytes(255, 0, 0, 255), glColorBytes(0, 255, 0, 255), glColorBytes(0, 0, 255, 255), glColorBytes(255, 255, 255, 255) };
+	const BMPTestCase cases[] =
 	{
-		bool bHasAlpha = (c == 1 || c == 3);
-		uint32 pixels[4]; //file order is bottom-up: blue, white, red, green
-		const int order[4] = { 2, 3, 0, 1 };
-		for (int i = 0; i < 4; i++)
-		{
-			const glColorBytes &col = want[order[i]];
-			uint32 a = bHasAlpha ? alphaCase[order[i]] : 0;
-			if (c == 3) //RGBA masks: R in the top byte, A in the bottom one
-				pixels[i] = (uint32(col.r) << 24) | (uint32(col.g) << 16) | (uint32(col.b) << 8) | a;
-			else //BGRA in memory, which is 0xAARRGGBB little endian
-				pixels[i] = (a << 24) | (uint32(col.r) << 16) | (uint32(col.g) << 8) | uint32(col.b);
-		}
+		{ "rgb32_alpha0", BMPT_BGRA32, 40, 0, false, false },
+		{ "rgb32_alpha", BMPT_BGRA32, 40, 0, true, false },
+		{ "bitfields32_40", BMPT_BGRA32, 40, 3, false, false },
+		{ "bitfields32_v4_rgba", BMPT_RGBA32, 108, 3, true, false },
+		{ "rgb32_alpha_topdown", BMPT_BGRA32, 40, 0, true, true },
+		{ "rgb24", BMPT_BGR24, 40, 0, false, false },
+		{ "rgb24_topdown", BMPT_BGR24, 40, 0, false, true },
+		{ "pal8_topdown", BMPT_PAL8, 40, 0, false, true },
+		{ "rgb16_x555", BMPT_X555, 40, 0, false, false },
+		{ "bitfields16_565", BMPT_565, 40, 3, false, false },
+		{ "bitfields16_565_topdown", BMPT_565, 40, 3, false, true },
+		{ "bitfields16_v4_argb4444", BMPT_ARGB4444, 108, 3, true, false },
+	};
+	const int caseCount = int(sizeof(cases) / sizeof(cases[0]));
 
-		const uint32 xrgbMasks[3] = { 0x00FF0000, 0x0000FF00, 0x000000FF };
-		const uint32 rgbaMasks[4] = { 0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF };
-		vector<uint8> bmp;
-		const char *caseName = "";
-		switch (c)
-		{
-		case 0: bmp = MakeTestBMP32(40, 0, NULL, 0, pixels); caseName = "rgb_alpha0"; break;
-		case 1: bmp = MakeTestBMP32(40, 0, NULL, 0, pixels); caseName = "rgb_alpha"; break;
-		case 2: bmp = MakeTestBMP32(40, 3, xrgbMasks, 3, pixels); caseName = "bitfields40"; break;
-		case 3: bmp = MakeTestBMP32(108, 3, rgbaMasks, 4, pixels); caseName = "bitfields_v4_rgba"; break;
-		}
+	for (int c = 0; c < caseCount; c++)
+	{
+		glColorBytes expected[4];
+		vector<uint8> bmp = MakeTestBMP(cases[c], colors, expected);
 
 		for (int checker = 0; checker < 2; checker++)
 		{
 			SoftSurface s;
 			s.SetAutoPremultiplyAlpha(false);
-			string where = string(caseName) + (checker ? "/checkerboard" : "/plain");
+			string where = string(cases[c].name) + (checker ? "/checkerboard" : "/plain");
 			if (!s.LoadFileFromMemory(&bmp[0], SoftSurface::COLOR_KEY_NONE, (int)bmp.size(), false, checker == 1))
 			{
 				detail = where + ": load failed";
 				return false;
 			}
+			if (s.GetWidth() != 2 || s.GetHeight() != 2)
+			{
+				detail = where + ": loaded as " + toString(s.GetWidth()) + "x" + toString(s.GetHeight());
+				return false;
+			}
 			for (int i = 0; i < 4; i++)
 			{
 				glColorBytes got = s.GetPixel(i % 2, i / 2);
-				glColorBytes exp = want[i];
-				if (bHasAlpha) exp.a = alphaCase[i];
+				const glColorBytes &exp = expected[i];
 				if (got.r != exp.r || got.g != exp.g || got.b != exp.b || got.a != exp.a)
 				{
 					char buf[160];
@@ -218,7 +311,7 @@ static bool CheckBMP32Decode(string &detail)
 			}
 		}
 	}
-	detail = "4 formats x 2 loaders";
+	detail = toString(caseCount) + " formats x 2 loaders";
 	return true;
 }
 
@@ -516,7 +609,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 3"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE
+	AppendToResults("AUTOTEST_VERSION: 4"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats)
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
@@ -524,8 +617,8 @@ void AutoTesterInit()
 
 	{
 		string bmpDetail;
-		bool bBmpOK = CheckBMP32Decode(bmpDetail);
-		RecordTestResult(TEST_BMP32, bBmpOK, bmpDetail);
+		bool bBmpOK = CheckBMPDecode(bmpDetail);
+		RecordTestResult(TEST_BMP, bBmpOK, bmpDetail);
 	}
 
 	//a run that was killed mid-way can leave the player's files parked under their backup names: put them back first

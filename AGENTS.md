@@ -79,11 +79,16 @@ A stale `autotest_dinkc` folder from a crashed run is removed at startup
 only if its `dmod.diz` is the autotest's own. A deliberately broken check
 was confirmed to turn the run into `SUMMARY: FAIL`.
 
-`BMP32_DECODE` (December 2026, issue #12) builds four 2x2 32-bit BMPs in
-memory (BI_RGB with a zero 4th byte as MS Paint writes, BI_RGB with alpha,
-BI_BITFIELDS with a 40-byte header, a V4 header with RGBA masks) and loads
-each through both of proton's SoftSurface BMP loaders. Against the pre-fix
-SoftSurface it fails on the MS Paint case (alpha 0, an invisible image).
+`BMP_DECODE` (December 2026, issue #12; called `BMP32_DECODE` before
+results version 4) builds twelve 2x2 BMPs in memory and loads each through
+both of proton's SoftSurface BMP loaders: 32-bit BI_RGB with a zero 4th
+byte (MS Paint) or alpha, 32-bit BI_BITFIELDS with a 40-byte header or a
+V4 header with RGBA masks, 24-bit, 16-bit BI_RGB (555) and BI_BITFIELDS
+(565, and 4444 with alpha), and top-down files at 8, 16, 24 and 32 bits.
+Against the older SoftSurface it fails on the MS Paint case (alpha 0, an
+invisible image); with the top-down row flip broken it fails on
+`rgb32_alpha_topdown`. Add a case to `CheckBMPDecode`'s table for a new
+format.
 
 Player data during a run: `state.dat` and `dink/continue_state.dat` are
 parked under `.autotest_bak` names and put back at cleanup; a run that was
