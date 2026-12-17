@@ -262,6 +262,29 @@ have wanted.
 - The staged readme comes from `script\win_installer\readme.txt` (same file the
   NSIS installer ships); the repo root has README.md only.
 
+### zlib (upgraded December 2026)
+
+- Proton's bundled zlib went from 1.2.3 to 1.4. The source, the files kept
+  and the upgrade steps are in `..\shared\util\zlib\PROTON_README.txt`.
+- Windows: `bin\zlibwapi.dll` is the x64 DLL that proton's
+  `shared\win\zlib\BuildZlibDlls.bat` builds (the script copies it here; it
+  can't while the game is running). The exe imports it by ordinal and the
+  ordinals are fixed, so an exe built before the upgrade runs with the new
+  DLL. `zlib1.dll` is the 32-bit zlib: the x64 game never loaded it
+  (`libcurl-x64.dll` carries its own zlib, 1.2.11), so the package scripts
+  and the installer stopped shipping it, and the installer deletes the copy
+  an older install left. `bin\zlib1.dll` stays in the repo only for the
+  Win32 project configurations.
+- HTML5 compiles the bundled source: `html5\build_release.bat` lists
+  `gzlib.c gzread.c gzwrite.c gzclose.c` where `gzio.c` was and passes
+  `-DZ_HAVE_UNISTD_H`, so it needs a proton checkout that has zlib 1.4.
+- The other platforms link the system's zlib, nothing to upgrade there: the
+  flatpak runtime (freedesktop 24.08) has 1.3.1, the macOS and iOS 27.2 SDKs
+  1.2.12, Android the device's own (the NDK r27 headers say 1.3.0.1).
+- `..\shared\util\unzip` (MiniZip 1.01h) only reads the game's own packaged
+  data (Android APK assets), never a downloaded DMOD. It was left as it is,
+  apart from one type change it needed to compile against the new zlib.
+
 ### Flatpak (`script\BuildFlatpak.bat [x86_64|aarch64] [local]`)
 
 - Builds remotely on the `glados` Linux box over ssh. By default it pushes

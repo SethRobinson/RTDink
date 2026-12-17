@@ -52,7 +52,6 @@ NOTE: If you want to build for Win32, you will have to manually copy the 32 bit 
 * `proton\shared\win\lib\audiere\bin\audiere.dll`
 
 To restore 64 bit libraries, copy these instead:
-* `proton\shared\win\lib\zlib1.dll`
 * `proton\shared\win\lib\64\zlibwapi.dll`
 * `proton\shared\win\lib\audiere\lib64\audiere.dll`
 
@@ -93,7 +92,6 @@ If you have any issues, check out these two pages for more info on the Proton en
 
 5. Copy the required x64 DLLs and curl certificate into `proton\RTDink\bin`:
    * `proton\shared\win\fmodstudio\api\core\lib\x64\fmod.dll`
-   * `proton\shared\win\lib\zlib1.dll`
    * `proton\shared\win\lib\64\zlibwapi.dll`
    * `proton\shared\win\lib\x64\libcurl-x64.dll`
    * `proton\shared\win\lib\x64\libcrypto-1_1-x64.dll`

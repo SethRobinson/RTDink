@@ -102,7 +102,6 @@ copy "..\..\..\bin\dink.exe" .
   copy "..\..\..\bin\dink.pdb" .
   copy "..\..\..\readme.txt" .
   copy "..\..\..\bin\fmod.dll" .
-  copy "..\..\..\bin\zlib1.dll" .
   copy "..\..\..\bin\version_history.txt" .
   
   

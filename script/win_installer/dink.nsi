@@ -94,7 +94,9 @@ SectionIn RO
   File "..\..\bin\dink.pdb"
   File "readme.txt"
   File "..\..\bin\fmod.dll"
-  File "..\..\bin\zlib1.dll"
+  ;zlib1.dll was the 32-bit zlib: the 64-bit game never loaded it, so it is no longer shipped.
+  ;Remove the one an older install left behind.
+  Delete "$INSTDIR\zlib1.dll"
   File "..\..\bin\version_history.txt"
   
   
