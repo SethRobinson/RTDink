@@ -23,6 +23,11 @@ REM                   against a fresh folder in testruns\unit\fixtures
 REM    archive_safety proton's tests\archive_safety.cpp (the .dmod
 REM                   unpacker), built with MSVC, run in a fresh folder
 REM                   in testruns\unit\fixtures
+REM    dmod_files     tests\dmod_files.cpp (script text and dir.ff readers),
+REM                   built with MSVC, run in a fresh folder in
+REM                   testruns\unit\fixtures
+REM    image_safety   proton's tests\image_safety.cpp (the BMP, RTTEX and
+REM                   JPG loaders), built with MSVC
 REM    html5_loader   node tests\html5_loader.cjs (skipped without node)
 REM  The smoke tests need their builds to exist already (this script
 REM  never builds the game, except that TestIOS.bat builds for the
@@ -126,6 +131,40 @@ if not exist "%PROTON_TESTS%\archive_safety.cpp" (
 	)
 ) else (
 	call :record archive_safety FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: dmod_files ----
+if "%HAVE_CL%"=="1" (
+	cl /nologo /EHsc /W3 /WX /I "%RTDINK%\tests\dmod_files_stubs" /I "%RTDINK%\source\dink" /Fe"%UNIT_DIR%\dmod_files.exe" /Fo"%UNIT_DIR%\\" "%RTDINK%\tests\dmod_files.cpp" "%RTDINK%\source\dink\misc_util.cpp" "%RTDINK%\source\dink\FFReader.cpp" > "%UNIT_DIR%\dmod_files_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record dmod_files FAIL "build failed, see testruns\unit\dmod_files_build.txt"
+	) else (
+		REM it writes its test files to a folder of its own, and deletes nothing
+		set "FIXTURE=%UNIT_DIR%\fixtures\dmod-files_!RANDOM!!RANDOM!"
+		mkdir "!FIXTURE!"
+		for %%f in ("!FIXTURE!") do set "FIXTURE=%%~ff"
+		"%UNIT_DIR%\dmod_files.exe" "!FIXTURE!" > "%UNIT_DIR%\dmod_files.txt" 2>&1
+		if errorlevel 1 (call :record dmod_files FAIL "see testruns\unit\dmod_files.txt") else (call :record dmod_files PASS "")
+	)
+) else (
+	call :record dmod_files FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: image_safety ----
+if not exist "%PROTON_TESTS%\image_safety.cpp" (
+	call :record image_safety SKIP "this proton checkout has no tests\image_safety.cpp"
+) else if "%HAVE_CL%"=="1" (
+	REM No NDEBUG, so an assert on a file's contents fails the test.  Its objects get a folder of their own (jpeglib is 46 files).
+	if not exist "%UNIT_DIR%\image_safety_obj" mkdir "%UNIT_DIR%\image_safety_obj"
+	cl /nologo /EHsc /W3 /WX /O2 /D_CRT_SECURE_NO_WARNINGS /I "%PROTON_TESTS%\image_stubs" /I "%PROTON_SHARED%" /Fe"%UNIT_DIR%\image_safety.exe" /Fo"%UNIT_DIR%\image_safety_obj\\" "%PROTON_TESTS%\image_safety.cpp" "%PROTON_SHARED%\Irrlicht\source\Irrlicht\jpeglib\*.c" > "%UNIT_DIR%\image_safety_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record image_safety FAIL "build failed, see testruns\unit\image_safety_build.txt"
+	) else (
+		"%UNIT_DIR%\image_safety.exe" > "%UNIT_DIR%\image_safety.txt" 2>&1
+		if errorlevel 1 (call :record image_safety FAIL "see testruns\unit\image_safety.txt") else (call :record image_safety PASS "")
+	)
+) else (
+	call :record image_safety FAIL "MSVC not found at %VCVARS%"
 )
 
 REM ---- unit: html5_loader ----

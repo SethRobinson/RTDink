@@ -20,6 +20,7 @@ void FFReader::Kill()
 	}
 
 	m_fileHeader.clear();
+	m_fileSize = 0;
 	m_bUsingBaseDinkFF = false;
 	m_error = ERROR_NONE;
 }
@@ -124,14 +125,29 @@ void FFReader::Init( const string &gamePath, const string &dmodGamePath, const s
 
 	if (!m_fp) return; //no ff to scan in this case
 
-	int32 totalFiles;
+	//The index is a count followed by that many entries.  The file may come from a DMOD, so the count is only
+	//believed as far as the file is long, and a name is only read as far as its 13 bytes go.
+	fseek(m_fp, 0, SEEK_END);
+	m_fileSize = ftell(m_fp);
+	fseek(m_fp, 0, SEEK_SET);
+
+	int32 totalFiles = 0;
 	FFFileInfo f;
-	fread(&totalFiles, sizeof(int32), 1, m_fp);
-	
-		for (int i=0; i < totalFiles; i++)
+	if (m_fileSize < (long)sizeof(int32) || fread(&totalFiles, sizeof(int32), 1, m_fp) != 1) totalFiles = 0;
+
+	const long entriesThatFit = (m_fileSize - (long)sizeof(int32)) / (long)sizeof(FFFileInfo);
+	if (totalFiles < 0 || totalFiles > entriesThatFit)
 	{
-		fread(&f, sizeof(f), 1, m_fp);
-		assert(strlen(f.name) < 13);
+		LogMsg("dir.ff in %s says it has %d entries, the file only has room for %d", m_basePath.c_str(), (int)totalFiles, (int)rt_max(entriesThatFit, 0L));
+		totalFiles = (int32)rt_max(entriesThatFit, 0L);
+	}
+
+	m_fileHeader.reserve(totalFiles);
+
+	for (int i=0; i < totalFiles; i++)
+	{
+		if (fread(&f, sizeof(f), 1, m_fp) != 1) break;
+		f.name[sizeof(f.name)-1] = 0;
 		ToLowerCase(f.name);
 		m_fileHeader.push_back(f);
 	}
@@ -140,14 +156,17 @@ void FFReader::Init( const string &gamePath, const string &dmodGamePath, const s
 
 }
 
+//the entry whose offset is where this one's data ends, or -1 if the index stops before one
 int FFReader::GetNextFFIndex(int index)
 {
+	if (index < 0 || index+1 >= (int)m_fileHeader.size()) return -1;
+
 	if (m_fileHeader[index+1].offset != 0)
 	{
 		return index+1;
 	}
 
-	assert(index+2 < m_fileHeader.size() );	
+	if (index+2 >= (int)m_fileHeader.size()) return -1;
 	return index+2;
 }
 
@@ -162,10 +181,29 @@ void FFReader::SetError(eErrorType error)
 
 uint8 * FFReader::LoadFFIntoMemory(int index, int *pSizeOut)
 {
-	int byteSize = m_fileHeader[GetNextFFIndex(index)].offset-m_fileHeader[index].offset;
+	//an entry's data runs from its offset to the next entry's: both come from the file, so both are checked
+	//against it (and each other) before they become a size to allocate and read
+	const int nextIndex = GetNextFFIndex(index);
+	if (nextIndex == -1)
+	{
+		LogMsg("dir.ff in %s: can't tell where %s ends", m_basePath.c_str(), m_fileHeader[index].name);
+		return NULL;
+	}
+
+	const int startOffset = m_fileHeader[index].offset;
+	const int endOffset = m_fileHeader[nextIndex].offset;
+
+	if (startOffset < 0 || endOffset < startOffset || endOffset > m_fileSize)
+	{
+		LogMsg("dir.ff in %s: %s has a bad position (%d to %d, the file is %d bytes)", m_basePath.c_str(), m_fileHeader[index].name,
+			startOffset, endOffset, (int)m_fileSize);
+		return NULL;
+	}
+
+	int byteSize = endOffset-startOffset;
 	if (pSizeOut) *pSizeOut = byteSize;
 
-	fseek(m_fp, m_fileHeader[index].offset, SEEK_SET);
+	fseek(m_fp, startOffset, SEEK_SET);
 
 
 	uint8 *pMem = new uint8[byteSize+1]; //extra one for a null we're going to attach
@@ -188,7 +226,8 @@ uint8 * FFReader::LoadFFIntoMemory(int index, int *pSizeOut)
 	}
 
 	pMem[byteSize] = 0; //ending null, useful if we loaded a text file
-	fread(pMem, byteSize, 1, m_fp);
+	const size_t bytesRead = fread(pMem, 1, byteSize, m_fp);
+	if (bytesRead < (size_t)byteSize) memset(pMem+bytesRead, 0, byteSize-bytesRead);
 	return pMem;
 }
 

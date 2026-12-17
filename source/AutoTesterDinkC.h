@@ -29,7 +29,12 @@ static const char * const AUTOTEST_DINKC_CHECKS[] =
 	"math",
 	"goto_bare",      //goto without ';' must not stop at a longer label with the same prefix
 	"goto_semicolon",
-	"nested_procs"    //20 levels of nested procedure calls (deep run_script recursion, html5 stack size)
+	"nested_procs",   //20 levels of nested procedure calls (deep run_script recursion, html5 stack size)
+	"long_line",      //a 700 character line is cut to fit, the script goes on
+	"long_word",      //so is a 400 character word, the 14th on its line
+	"long_text",      //and text that is longer than a sprite holds, also once its variables are filled in
+	"bad_numbers",    //sprite, script, button, tile screen and sequence numbers that don't exist are ignored
+	"ini_numbers"     //the same for dink.ini lines (init() runs one)
 };
 
 static const char * const AUTOTEST_DINKC_DIZ = "DinkC autotest\r\nWritten and deleted by -autotest, safe to delete.\r\n";
@@ -84,6 +89,75 @@ semi_done:
   }
   debug("DINKC_TEST: FAIL nested_procs (got &return, wanted 20)");
 nest_done:
+  debug("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  debug("DINKC_TEST: PASS long_line");
+  debug("a b c d e f g h i j k l wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww");
+  debug("DINKC_TEST: PASS long_word");
+  int &grow = 1234567890;
+  say_xy("tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt", 10, 10);
+  say_xy("&grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow", 10, 40);
+  set_save_game_info("&grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow");
+  debug("&grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow &grow");
+  if (&grow == 1234567890)
+  {
+    debug("DINKC_TEST: PASS long_text");
+    goto text_done;
+  }
+  debug("DINKC_TEST: FAIL long_text (the variable changed to &grow)");
+text_done:
+  set_button(-100000, 5);
+  set_button(77, 5);
+  load_tile("tiles\nothing.bmp", 9000);
+  load_tile("tiles\nothing.bmp", -5);
+  sp_freeze(300, 1);
+  sp_freeze(-3, 1);
+  sp_move_x(-20000, 5);
+  sp_move_x(20000, 5);
+  sp_script(-20000, "nothing");
+  sp_script(20000, "nothing");
+  run_script_by_number(20000, "main");
+  run_script_by_number(-7, "main");
+  preload_seq(-5);
+  preload_seq(99999);
+  int &crap = sp_pseq(1, -1);
+  sp_pseq(1, 99999999);
+  sp_seq(1, -700000);
+  sp_pframe(1, 5000000);
+  create_sprite(10, 10, 0, 99999999, 5000000);
+  add_exp(5, 9000000);
+  draw_hard_sprite(8000000);
+  &crap = get_next_sprite_with_this_brain(9, 0, -9000000);
+  fill_screen(70000000);
+  script_attach(123456);
+  script_attach(-123456);
+  script_attach(0);
+  if (&grow == 1234567890)
+  {
+    debug("DINKC_TEST: PASS bad_numbers");
+    goto numbers_done;
+  }
+  debug("DINKC_TEST: FAIL bad_numbers (a variable changed to &grow)");
+numbers_done:
+  init("load_sequence_now graphics\nothing\x- 99999 75");
+  init("load_sequence_now graphics\nothing\x- -4 75");
+  init("load_sequence graphics\nothing\x- 123456789 75");
+  init("load_sequence_now graphics\pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp- 1990 75");
+  init("set_frame_delay 10 5000 75");
+  init("set_frame_delay 10 -5000 75");
+  init("set_frame_special 10 -40 1");
+  init("set_frame_special 10 100 1");
+  init("set_sprite_info 10 300 1 1 1 1 1 1");
+  init("set_sprite_info 10 -300 1 1 1 1 1 1");
+  init("set_frame_frame 10 2 99999 1");
+  init("set_frame_frame 10 2 11 -700");
+  init("set_frame_frame 10 4000 11 1");
+  if (&grow == 1234567890)
+  {
+    debug("DINKC_TEST: PASS ini_numbers");
+    goto ini_done;
+  }
+  debug("DINKC_TEST: FAIL ini_numbers (a variable changed to &grow)");
+ini_done:
   debug("DINKC_TEST: done");
 }
 

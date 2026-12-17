@@ -49,6 +49,7 @@ private:
 	string m_dmodGamePath;
 	string m_basePath;
 	FILE *m_fp;
+	long m_fileSize; //of the open dir.ff
 	bool m_bUsingBaseDinkFF;
 	eErrorType m_error;
 	string m_dmodBasePath;

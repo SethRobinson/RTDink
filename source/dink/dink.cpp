@@ -120,8 +120,22 @@ LPDIRECTDRAWSURFACE     g_pSpriteSurface[C_MAX_SPRITES_ADDRESSABLE];
 
 
 bool IsCorruptedSeq(int seq);
+bool IsBadScriptIndex(int script);
+bool SequenceIsValid(int myseq);
+
+//Numbers that index fixed arrays and can come from a script, a map, a saved game or dink.ini.  Each of these
+//gives back a number that is safe to index with: slot 0, which the game doesn't use, when it's out of range.
+inline int SafeMapIndex(int screen) { return (screen < 0 || screen > 768) ? 0 : screen; }
+inline int SafeItemIndex(int item) { return (item < 0 || item > C_DINK_MAX_ITEMS) ? 0 : item; }
+inline int SafeMagicIndex(int magic) { return (magic < 0 || magic > C_DINK_MAX_MAGICS) ? 0 : magic; }
+inline bool IsValidPicIndex(int pic) { return pic >= 0 && pic < C_MAX_SPRITES_ADDRESSABLE; }
+
+//gives a fixed char array its ending 0 back (for text that was read from a file)
+template <size_t N> static void EndText(char (&text)[N]) { text[N-1] = 0; }
+void SanitizePlayerInfo();
+void SanitizeSmallMap();
 //redink1 added for recursive scope checking
-void decipher_string(char line[200], int script);
+void decipher_string(char *line, int script, size_t lineSize);
 void check_midi(void);
 bool ReloadSequence(int seqID, int frame = 0, bool bScanOnly = false);
 void kill_sprite_all (int sprite);
@@ -155,7 +169,7 @@ void SoundLoadBanks( void);
 bool StopMidi(void);
 bool check_seq_status(int h, int frame = 0);
 bool PlayMidi(const char *sFileName);
-void get_word(char line[300], int word, char *crap);
+void get_word(char *line, int word, char *crap, size_t crapSize);
 
 void run_script (int script);
 
@@ -446,13 +460,18 @@ bool getkey(int key)
 int getpic(int h)
 {
 	if (g_sprite[h].pseq == 0) return(0);
-	if (g_sprite[h].pseq > C_MAX_SEQUENCES)
+	if (g_sprite[h].pseq < 0 || g_sprite[h].pseq >= C_MAX_SEQUENCES)
 	{
 		
 		LogMsg("Sequence %d?  But max is %d!", g_sprite[h].pseq, C_MAX_SEQUENCES);
 		return(0);
 	}
-	return(g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]);
+
+	if (g_sprite[h].pframe < 0 || g_sprite[h].pframe > C_MAX_SPRITE_FRAMES) return(0);
+
+	const int pic = g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe];
+	if (!IsValidPicIndex(pic)) return(0); //a frame can hold -1, the marker for "play again from the start"
+	return(pic);
 }
 
 string GetFileLocationString(const string fName)
@@ -567,7 +586,7 @@ uint8 get_hard_play(int h,int x1, int y1)
 
 	value =  g_dglos.g_hitmap.x[x1].y[y1];    
 
-	if (value > 100)
+	if (value > 100 && value <= 200) //a screen holds 100 sprites
 	{
 		if (g_dglos.g_smallMap.sprite[value-100].prop != 0) 
 		{
@@ -594,7 +613,10 @@ uint8 get_hard_map(int h,int x1, int y1)
 
 	//Msg("tile %d ",til);
 
-	return( g_hmap.tile[ realhard(til )  ].x[offx].y[offy]);
+	const int hardTile = realhard(til);
+	if (hardTile < 0 || hardTile >= 800) return(0);
+
+	return( g_hmap.tile[ hardTile ].x[offx].y[offy]);
 }
 
 void fill_hardxy(rtRect32 box)
@@ -651,7 +673,12 @@ void add_exp(int num, int h, bool addEvenIfNotLastSpriteHit)
 int realhard(int tile)
 {
 	//  if (pam.t[tile].num > 3000) Msg("Hard is %d", pam.t[tile].num );
-	if (g_dglos.g_smallMap.t[tile].althard > 0) return(g_dglos.g_smallMap.t[tile].althard); else return(g_hmap.index[g_dglos.g_smallMap.t[tile].num]);
+	if (g_dglos.g_smallMap.t[tile].althard > 0) return(g_dglos.g_smallMap.t[tile].althard);
+
+	const int num = g_dglos.g_smallMap.t[tile].num;
+	if (num < 0 || num >= 8000) return 0; //the number is from the map file
+
+	return(g_hmap.index[num]);
 }
 
 void fill_whole_hard(void)
@@ -790,6 +817,8 @@ bool LoadTileScreenIfNeeded(int h, bool &bRequireRebuildOut)
 {
 	 bRequireRebuildOut = false;
 
+	 if (h < 0 || h >= 42) return false; //tile screen numbers come from the map file.  42 is the size of g_playerInfo.tile
+
 	string fName = "tiles/ts";
 	if (h < 10) fName += "0";
 	fName += toString(h)+".bmp";
@@ -922,42 +951,79 @@ void fix_dead_sprites( void )
 
 	for (int i = 1; i < 100; i++)
 	{
-		if (g_dglos.g_playerInfo.spmap[*pmap].type[i] == 6)
+		if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[i] == 6)
 		{
-			if (g_dglos.g_playerInfo.spmap[*pmap].last_time > (int)GetApp()->GetGameTick())
+			if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time > (int)GetApp()->GetGameTick())
 			{
 #ifdef _DEBUG
 				LogMsg("Woah, crazy time on dead map sprite (%d) detected", i);
 #endif
-				//g_dglos.g_playerInfo.spmap[*pmap].last_time = GetApp()->GetGameTick();
+				//g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time = GetApp()->GetGameTick();
 				//I don't think this is needed, because it's reset elsewhere to the current time if visited
 			}
-			if  ((g_dglos.g_dinkTick > (uint32)(g_dglos.g_playerInfo.spmap[*pmap].last_time +  300000)) ||
-				(g_dglos.g_dinkTick  +400000 < (uint32)(g_dglos.g_playerInfo.spmap[*pmap].last_time +  300000)) )
+			if  ((g_dglos.g_dinkTick > (uint32)(g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time +  300000)) ||
+				(g_dglos.g_dinkTick  +400000 < (uint32)(g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time +  300000)) )
 			{
 				//this sprite can come back online now
-				g_dglos.g_playerInfo.spmap[*pmap].type[i] = 0;
+				g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[i] = 0;
 			}
 		}
 
-		if (g_dglos.g_playerInfo.spmap[*pmap].type[i] == 7)
+		if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[i] == 7)
 		{
 
-			if (g_dglos.g_dinkTick > (uint32)(g_dglos.g_playerInfo.spmap[*pmap].last_time +  180000))
+			if (g_dglos.g_dinkTick > (uint32)(g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time +  180000))
 			{
 				//this sprite can come back online now
-				g_dglos.g_playerInfo.spmap[*pmap].type[i] = 0;
+				g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[i] = 0;
 			}
 		}
 
-		if (g_dglos.g_playerInfo.spmap[*pmap].type[i] == 8)
+		if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[i] == 8)
 		{
 
-			if (g_dglos.g_dinkTick > (uint32)(g_dglos.g_playerInfo.spmap[*pmap].last_time +  60000))
+			if (g_dglos.g_dinkTick > (uint32)(g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time +  60000))
 			{
 				//this sprite can come back online now
-				g_dglos.g_playerInfo.spmap[*pmap].type[i] = 0;
+				g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[i] = 0;
 			}
+		}
+	}
+}
+
+//A screen comes straight from the map file.  Its text gets an ending 0, and the numbers that are used to index
+//arrays are put in range.
+void SanitizeSmallMap()
+{
+	small_map &screen = g_dglos.g_smallMap;
+
+	screen.name[sizeof(screen.name)-1] = 0;
+	screen.script[sizeof(screen.script)-1] = 0;
+	screen.random[sizeof(screen.random)-1] = 0;
+	screen.load[sizeof(screen.load)-1] = 0;
+
+	for (int i = 0; i < 97; i++)
+	{
+		if (screen.t[i].num < 0) screen.t[i].num = 0;
+	}
+
+	for (int i = 0; i < 101; i++)
+	{
+		sprite_placement &sprite = screen.sprite[i];
+
+		sprite.script[sizeof(sprite.script)-1] = 0;
+		sprite.hit[sizeof(sprite.hit)-1] = 0;
+		sprite.die[sizeof(sprite.die)-1] = 0;
+		sprite.talk[sizeof(sprite.talk)-1] = 0;
+
+		if (!SequenceIsValid(sprite.seq)) sprite.seq = 0;
+		if (sprite.frame < 0 || sprite.frame > C_MAX_SPRITE_FRAMES) sprite.frame = 0;
+
+		//a base is a sequence number that a direction (1 to 9) gets added to.  -1 means there isn't one.
+		int32 *pBases[] = { &sprite.base_walk, &sprite.base_idle, &sprite.base_attack, &sprite.base_hit, &sprite.base_die };
+		for (int b = 0; b < 5; b++)
+		{
+			if (*pBases[b] < -1 || *pBases[b] >= C_MAX_SEQUENCES-10) *pBases[b] = -1;
 		}
 	}
 }
@@ -1002,11 +1068,24 @@ void load_map(const int num)
 	while (holdme > 0)
 	{
 		int bytesRead = pFile->Read((uint8*)buffer, rt_min(holdme, bufferSize));
+		if (bytesRead <= 0) break; //the file is shorter than where this screen should be
 		holdme -= bytesRead;
 	}
 	
 	//Msg("Trying to read %d bytes with offset of %d",lsize,holdme);
-	pFile->Read((uint8*)&g_dglos.g_smallMap, lsize);
+	if (holdme <= 0)
+	{
+		//(a Read can give less than was asked for, so keep asking)
+		int got = 0;
+		while (got < lsize)
+		{
+			int bytesRead = pFile->Read(((uint8*)&g_dglos.g_smallMap) + got, lsize - got);
+			if (bytesRead <= 0) break;
+			got += bytesRead;
+		}
+	}
+
+	SanitizeSmallMap();
 	//int shit = fread( &g_dglos.g_smallMap, lsize, 1, fp);       /* current player */
 	//       Msg("Read %d bytes.",shit);
 	//if (shit == 0) LogMsg("ERROR:  Couldn't read map %d?!?", num);
@@ -1031,7 +1110,7 @@ void save_game(int num)
 	char info_temp[200];
 	
 	CreateDirectoryRecursively(g_dglo.m_savePath, g_dglo.m_gameDir);
-	sprintf(crap, "%ssave%d.dat", g_dglo.m_savePath.c_str(), num);
+	snprintf(crap, sizeof(crap), "%ssave%d.dat", g_dglo.m_savePath.c_str(), num);
 	fp = fopen(crap, "wb");
 	g_lastSaveSlotFileSaved = crap;
 
@@ -1063,12 +1142,15 @@ void save_game(int num)
 	g_dglos.g_playerInfo.attack_wait = g_sprite[1].attack_wait;
 
 	//redink1 - save game things for storing new map, palette, and tile information
-	strncpy(g_dglos.g_playerInfo.mapdat, g_dglos.current_map, 50);
-	strncpy(g_dglos.g_playerInfo.dinkdat, g_dglos.current_dat, 50);
+	strncpy(g_dglos.g_playerInfo.mapdat, g_dglos.current_map, 49);
+	g_dglos.g_playerInfo.mapdat[49] = 0;
+	strncpy(g_dglos.g_playerInfo.dinkdat, g_dglos.current_dat, 49);
+	g_dglos.g_playerInfo.dinkdat[49] = 0;
 
 	//redink1 code for custom save game names
+	EndText(g_dglos.save_game_info);
 	strcpy_safe(info_temp,g_dglos.save_game_info);
-	decipher_string(info_temp, 0);
+	decipher_string(info_temp, 0, sizeof(info_temp));
 	strncpy(g_dglos.g_playerInfo.gameinfo,info_temp,77);
 	//sprintf(play.gameinfo, "Level %d",*plevel);
 
@@ -1274,7 +1356,7 @@ bool add_time_to_saved_game(int num)
 	FILE *          fp;
 	char crap[256];
 
-	sprintf(crap, "%ssave%d.dat", g_dglo.m_gamePath.c_str(), num);
+	snprintf(crap, sizeof(crap), "%ssave%d.dat", g_dglo.m_gamePath.c_str(), num);
 
 	fp = fopen(crap, "rb");
 	if (!fp)
@@ -1355,7 +1437,7 @@ bool load_game(int num)
 	g_sprite[1].brain = 1;
 	g_sprite[1].nocontrol = 0;
 
-	sprintf(crap, "%ssave%d.dat", g_dglo.m_savePath.c_str(), num);
+	snprintf(crap, sizeof(crap), "%ssave%d.dat", g_dglo.m_savePath.c_str(), num);
 
 	fp = fopen(crap, "rb");
 	if (!fp)
@@ -1367,6 +1449,7 @@ bool load_game(int num)
 	{
 		fread(&g_dglos.g_playerInfo,sizeof(g_dglos.g_playerInfo),1,fp);
 		fclose(fp);
+		SanitizePlayerInfo();
 
 		//redink1 - new map, if exist
 		if (strlen(g_dglos.g_playerInfo.mapdat) > 0 && strlen(g_dglos.g_playerInfo.dinkdat) > 0)
@@ -1427,7 +1510,7 @@ bool load_game(int num)
 
 		if (*pcur_weapon != 0) 
 		{
-			if (g_dglos.g_playerInfo.g_itemData[*pcur_weapon].active == false)
+			if (g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].active == false)
 			{
 				*pcur_weapon = 1;
 				g_dglos.weapon_script = 0;
@@ -1435,17 +1518,17 @@ bool load_game(int num)
 			} else
 			{
 
-				g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[*pcur_weapon].name, 1000, false);
+				g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].name, 1000, false);
 				if (locate(g_dglos.weapon_script, "DISARM")) run_script(g_dglos.weapon_script);
 
-				g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[*pcur_weapon].name, 1000, false);
+				g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].name, 1000, false);
 				if (locate(g_dglos.weapon_script, "ARM")) run_script(g_dglos.weapon_script);
 			}
 		}
 	
 		if (*pcur_magic != 0) 
 		{
-			if (g_dglos.g_playerInfo.g_itemData[*pcur_magic].active == false)
+			if (g_dglos.g_playerInfo.g_itemData[SafeMagicIndex(*pcur_magic)].active == false)
 			{
 				*pcur_magic = 0;
 				g_dglos.magic_script = 0;
@@ -1453,14 +1536,14 @@ bool load_game(int num)
 			} else
 			{
 
-				g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[*pcur_magic].name, 1000, false);
+				g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].name, 1000, false);
 				if (locate(g_dglos.magic_script, "DISARM")) run_script(g_dglos.magic_script);
-				g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[*pcur_magic].name, 1000, false);
+				g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].name, 1000, false);
 				if (locate(g_dglos.magic_script, "ARM")) run_script(g_dglos.magic_script);
 			}
 		}
 		kill_repeat_sounds_all();
-		load_map(g_MapInfo.loc[*pmap]);
+		load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
 		LogMsg("Loaded map."); 
 		BuildScreenBackground();
 		LogMsg("Map drawn.");
@@ -1488,11 +1571,11 @@ void kill_cur_item( void )
 
 	if (*pcur_weapon != 0) 
 	{
-		if (g_dglos.g_playerInfo.g_itemData[*pcur_weapon].active == true)
+		if (g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].active == true)
 		{
 			if (g_dglos.weapon_script != 0) if (locate(g_dglos.weapon_script, "DISARM")) run_script(g_dglos.weapon_script);
-			g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[*pcur_weapon].name, 0, false);
-			g_dglos.g_playerInfo.g_itemData[*pcur_weapon].active = false;
+			g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].name, 0, false);
+			g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].active = false;
 			*pcur_weapon = 0;
 			if (g_dglos.weapon_script != 0) if (locate(g_dglos.weapon_script, "HOLDINGDROP")) run_script(g_dglos.weapon_script);
 
@@ -1584,12 +1667,12 @@ void kill_cur_magic( void )
 
 	if (*pcur_magic != 0) 
 	{
-		if (g_dglos.g_playerInfo.g_MagicData[*pcur_magic].active == true)
+		if (g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].active == true)
 		{
 
 			if (g_dglos.magic_script != 0) if (locate(g_dglos.magic_script, "DISARM")) run_script(g_dglos.magic_script);
-			g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[*pcur_magic].name, 0, false);
-			g_dglos.g_playerInfo.g_MagicData[*pcur_magic].active = false;
+			g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].name, 0, false);
+			g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].active = false;
 			*pcur_magic = 0;
 
 			if (g_dglos.magic_script != 0) if (locate(g_dglos.magic_script, "HOLDINGDROP")) run_script(g_dglos.magic_script);   
@@ -1604,20 +1687,18 @@ void kill_cur_magic( void )
 
 void update_screen_time(void )
 {
-	//Msg("Cur time is %d", play.spmap[*pmap].last_time);
+	//Msg("Cur time is %d", play.spmap[SafeMapIndex(*pmap)].last_time);
 	//Msg("Map is %d..", *pmap);
-	g_dglos.g_playerInfo.spmap[*pmap].last_time = g_dglos.g_dinkTick;
-	//Msg("Time was saved as %d", play.spmap[*pmap].last_time);
+	g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].last_time = g_dglos.g_dinkTick;
+	//Msg("Time was saved as %d", play.spmap[SafeMapIndex(*pmap)].last_time);
 }
 
 bool load_game_small(int num, char * line, int *mytime)
 {
 	FILE *          fp;
-	char crap[255];
-	sprintf(crap, "%ssave%d.dat", g_dglo.m_savePath.c_str(),  num);
+	const string fileName = g_dglo.m_savePath + "save" + toString(num) + ".dat";
 
-
-	fp = fopen(crap, "rb");
+	fp = fopen(fileName.c_str(), "rb");
 	if (!fp)
 	{
 		//LogMsg("Couldn't quickload save game %d", num);
@@ -1627,8 +1708,10 @@ bool load_game_small(int num, char * line, int *mytime)
 	}
 	
 
+		memset(&short_play, 0, sizeof(player_short_info));
 		fread(&short_play,sizeof(player_short_info),1,fp);
 		fclose(fp);
+		short_play.gameinfo[sizeof(short_play.gameinfo)-1] = 0; //it's from a file
 		*mytime = short_play.minutes;               
 		strcpy_safe(line, short_play.gameinfo); 
 		return(true);
@@ -1707,7 +1790,7 @@ bool LoadSpriteSingleFrame(string fNameBase, int seq, int oo, int picIndex, eTra
 	
 #endif
 
-	if (picIndex >= C_MAX_SPRITES_ADDRESSABLE)
+	if (picIndex < 0 || picIndex >= C_MAX_SPRITES_ADDRESSABLE)
 	{
 		LogError("Can't load any more sprites, already mapped out %d of 'em.  Starting from a real savegame will help.", g_dglos.g_curPicIndex);
 		return false;
@@ -2003,6 +2086,12 @@ bool load_sprites(char org[512], int seq, int speed, int xoffset, int yoffset, r
 		return true;
 	}
 
+	if (g_dglos.g_seq[seq].last == 0 && g_dglos.g_curPicIndex + C_MAX_SPRITE_FRAMES + 2 >= C_MAX_SPRITES_ADDRESSABLE)
+	{
+		LogError("Can't set up sequence %d, all %d sprite slots are used", seq, C_MAX_SPRITES_ADDRESSABLE);
+		return false;
+	}
+
 	g_dglos.g_seq[seq].m_bDidFileScan = true;
 	// redink1 added to fix bug where loading sequences over others wouldn't work quite right.
 	int save_cur = g_dglos.g_curPicIndex;
@@ -2171,6 +2260,8 @@ void ReadFromLoadSequenceString(char ev[15][100] )
 	//           name   seq    speed       offsetx     offsety       hardx      hardy   
 	int seqID = (int)atol(ev[3]);
 
+	if (!SequenceIsValid(seqID)) return; //the callers check too, and say so
+
 
 	int speed = 0;
 	rtRect32 hardbox;
@@ -2188,8 +2279,8 @@ void ReadFromLoadSequenceString(char ev[15][100] )
 	}
 #endif
 
-	assert(strlen(ev[2]) < C_SPRITE_MAX_FILENAME_SIZE);
-	strcpy_safe(g_dglos.g_seq[seqID].m_fileName, ev[2]);
+	strncpy(g_dglos.g_seq[seqID].m_fileName, ev[2], C_SPRITE_MAX_FILENAME_SIZE-1);
+	g_dglos.g_seq[seqID].m_fileName[C_SPRITE_MAX_FILENAME_SIZE-1] = 0;
 
 	g_dglos.g_seq[seqID].m_transType = TRANSPARENT_WHITE;
 
@@ -2330,7 +2421,7 @@ bool figure_out(const char *line, int load_seq)
 	
 	for (int i=1; i <= 14; i++)
 	{
-		separate_string(line, i,' ',ev[i]);
+		separate_string(line, i,' ',ev[i], sizeof(ev[i]));
 		//   Msg("Word %d is \"%s\"",i,ev[i]);
 		if (!ev[i][0]) break;
 	}
@@ -2339,6 +2430,12 @@ bool figure_out(const char *line, int load_seq)
 	{
 		//           name   seq    speed       offsetx     offsety       hardx      hardy   
 		int seqID = (int)atol(ev[3]);
+
+		if (!SequenceIsValid(seqID))
+		{
+			LogError("Error:  %s> Sequence %d is invalid", ev[1], seqID);
+			return bReturn;
+		}
 
 		if (!g_dglos.g_seq[seqID].active)
 		{
@@ -2407,7 +2504,7 @@ bool pre_figure_out(const char *line, int load_seq, bool bLoadSpriteOnly)
 	int special2 = 0;
 	for (int i=1; i <= 14; i++)
 	{
-		separate_string(line, i,' ',ev[i]);
+		separate_string(line, i,' ',ev[i], sizeof(ev[i]));
 		//   Msg("Word %d is \"%s\"",i,ev[i]);
 		if (!ev[i][0]) break;
 	}
@@ -2419,6 +2516,12 @@ bool pre_figure_out(const char *line, int load_seq, bool bLoadSpriteOnly)
 			//  if (     (load_seq == -1) | (load_seq == atol(ev[3]))  )
 		{
 			int seqID = (int)atol(ev[3]);
+
+			if (!SequenceIsValid(seqID))
+			{
+				LogError("Error:  %s> Sequence %d is invalid", ev[1], seqID);
+				return bReturn;
+			}
 
 #ifdef _DEBUG
 			if (seqID == 439)
@@ -2493,7 +2596,21 @@ bool pre_figure_out(const char *line, int load_seq, bool bLoadSpriteOnly)
 
 	myframe = (int)atol(ev[3]);
 
+	//(frame 100 is one more than a sequence holds, but DMODs with 100 frame sequences use it and it has always
+	//landed on memory of the same sequence, so it stays allowed in the SET_ commands that had that)
+	if (myframe < 0 || myframe > C_MAX_SPRITE_FRAMES)
+	{
+		LogError("Error:  SET_SPRITE_INFO> Frame %d of sequence %d is invalid", myframe, myseq);
+		return 1;
+	}
+
 	ScanSeqFilesIfNeeded(myseq);
+
+	if (!IsValidPicIndex(g_dglos.g_seq[myseq].frame[myframe]))
+	{
+		LogError("Error:  SET_SPRITE_INFO> Frame %d of sequence %d has no picture", myframe, myseq);
+		return 1;
+	}
 
 	g_dglos.g_picInfo[g_dglos.g_seq[myseq].frame[myframe]].xoffset = (int16)atol(ev[4]);
 	g_dglos.g_picInfo[g_dglos.g_seq[myseq].frame[myframe]].yoffset = (int16)atol(ev[5]);
@@ -2538,6 +2655,12 @@ bool pre_figure_out(const char *line, int load_seq, bool bLoadSpriteOnly)
 	myframe = (int)atol(ev[3]);
 	special = (int)atol(ev[4]);
 
+	if (myframe < 0 || myframe >= C_MAX_SPRITE_FRAMES)
+	{
+		LogError("Error:  SET_FRAME_SPECIAL> Frame %d of sequence %d is invalid", myframe, myseq);
+		return 1;
+	}
+
 	g_dglos.g_seq[myseq].special[myframe] = special;
 	//LogMsg("Set special.  %d %d %d",myseq, myframe, special);
 	}
@@ -2560,6 +2683,12 @@ bool pre_figure_out(const char *line, int load_seq, bool bLoadSpriteOnly)
 
 	myframe = (int)atol(ev[3]);
 	special = (int)atol(ev[4]);
+
+	if (myframe < 0 || myframe > C_MAX_SPRITE_FRAMES)
+	{
+		LogError("Error:  SET_FRAME_DELAY> Frame %d of sequence %d is invalid", myframe, myseq);
+		return 1;
+	}
 
 	ScanSeqFilesIfNeeded(myseq);
 
@@ -2595,6 +2724,12 @@ bool pre_figure_out(const char *line, int load_seq, bool bLoadSpriteOnly)
 	special = (int)atol(ev[4]);
 	special2 = (int)atol(ev[5]);
 
+	if (myframe < 0 || myframe > C_MAX_SPRITE_FRAMES
+		|| (special != -1 && (!SequenceIsValid(special) || special2 < 0 || special2 > C_MAX_SPRITE_FRAMES)))
+	{
+		LogError("Error:  SET_FRAME_FRAME> %d %d %d %d is invalid", myseq, myframe, special, special2);
+		return 1;
+	}
 
 	ScanSeqFilesIfNeeded(myseq);
 	if (myseq != special && special > 0)
@@ -2858,12 +2993,12 @@ void draw_icons()
 	int seq;
 	int frame;
 
-	if (*pcur_weapon != 0) if (g_dglos.g_playerInfo.g_itemData[*pcur_weapon].active)
+	if (*pcur_weapon != 0) if (g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].active)
 	{
 		//disarm old weapon
 		//play.item[*pcur_weapon].seq,
-		seq = g_dglos.g_playerInfo.g_itemData[*pcur_weapon].seq;
-		frame = g_dglos.g_playerInfo.g_itemData[*pcur_weapon].frame;
+		seq = g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].seq;
+		frame = g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].frame;
 
 		if (!check_seq_status(seq, frame)) return;
 		
@@ -2879,13 +3014,13 @@ void draw_icons()
 		
 	}
 
-	if (*pcur_magic != 0) if (g_dglos.g_playerInfo.g_MagicData[*pcur_magic].active)
+	if (*pcur_magic != 0) if (g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].active)
 	{
 		//disarm old weapon
 		//play.mitem[*pcur_magic].seq,
 	
-		seq = g_dglos.g_playerInfo.g_MagicData[*pcur_magic].seq;
-		frame = g_dglos.g_playerInfo.g_MagicData[*pcur_magic].frame;
+		seq = g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].seq;
+		frame = g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].frame;
 
 #ifdef _DEBUG
 		if (seq == 437)
@@ -3091,6 +3226,9 @@ bool inside_box(int x1, int y1, rtRect32 box)
 
 int add_sprite_dumb(int x1, int y, int brain,int pseq, int pframe,int size )
 {
+	//both can come straight from a script's create_sprite
+	if (!SequenceIsValid(pseq)) pseq = 0;
+	if (pframe < 0 || pframe > C_MAX_SPRITE_FRAMES) pframe = 0;
 
 #ifdef _DEBUG
 	 
@@ -3377,8 +3515,16 @@ void kill_callbacks_owned_by_script(int script)
 	}
 }
 
+//script numbers come from scripts, maps and saved games
+bool IsBadScriptIndex(int script)
+{
+	return script < 0 || script >= C_MAX_SCRIPTS;
+}
+
 void kill_script(int k)
 {
+	if (IsBadScriptIndex(k)) return;
+
 	if (g_scriptInstance[k] != NULL)
 	{
 		kill_callbacks_owned_by_script(k);
@@ -3479,13 +3625,17 @@ void kill_all_scripts_for_real(void)
 
 bool ScriptEOF(int script)
 {
-	if (!g_scriptInstance[script]) return true;
+	if (IsBadScriptIndex(script) || !g_scriptInstance[script]) return true;
 
 	return (g_scriptInstance[script]->current >= g_scriptInstance[script]->end);
 }
 
-bool read_next_line(int script, char *line)
+//line is a buffer of lineSize bytes.  A line of the script that is longer is cut to fit (its line end is kept), the
+//rest of it is skipped.
+bool read_next_line(int script, char *line, size_t lineSize)
 {
+	if (IsBadScriptIndex(script) || lineSize < 2) return false;
+
 	if (g_scriptInstance[script] == NULL) //note: this used to also check g_scriptBuffer == NULL, but it's an array so that could never be true
 	{
 
@@ -3504,17 +3654,28 @@ bool read_next_line(int script, char *line)
 	}
 
 	strcpy_safe(line, "");
+	size_t lineLen = 0;
+
+	if (g_scriptInstance[script]->current < 0) return(false);
 
 	for (int k = g_scriptInstance[script]->current;  (k < g_scriptInstance[script]->end); k++)
 	{
 #ifdef _DEBUG
 //		LogMsg("..%d",k);
 #endif
-		strchar(line, g_scriptBuffer[script][k]);
+		const char c = g_scriptBuffer[script][k];
+		const bool bLineEnd = (c == '\n') || (c == '\r');
+
+		//one byte is always left for the line end
+		if (lineLen+2 < lineSize || (bLineEnd && lineLen+1 < lineSize))
+		{
+			line[lineLen++] = c;
+			line[lineLen] = 0;
+		}
 		
 		g_scriptInstance[script]->current++;
 
-		if (  (g_scriptBuffer[script][k] == '\n') || (g_scriptBuffer[script][k] == '\r')  )
+		if (bLineEnd)
 		{
 			return(true);
 		}
@@ -3526,10 +3687,21 @@ bool read_next_line(int script, char *line)
 }
 
 
+//The name field of a script is 10 bytes and script names are often longer.  The bytes between it and 'current'
+//(padding, and 'location', which nothing uses) have always ended up holding the rest of the name, and running a
+//procedure of the same script loads it again by that name.  So a name gets that much room, and no more.
+void SetScriptName(refinfo *pScript, const char *pName)
+{
+	const size_t room = offsetof(refinfo, current);
+	char *pDest = (char*)pScript;
+	strncpy(pDest, pName, room-1);
+	pDest[room-1] = 0;
+}
+
 int load_script(const char *pScript, int sprite, bool set_sprite, bool bQuietError)
 {
 
-	if (sprite != 0 && sprite != 1000 && sprite >= C_MAX_SPRITES_ADDRESSABLE)
+	if (sprite != 0 && sprite != 1000 && (sprite < 0 || sprite >= C_MAX_SPRITES_AT_ONCE))
 	{
 		LogError("load_script tried to load script %s into sprite %d?  That would crash, so ignoring.", pScript, sprite);
 		return 0;
@@ -3632,7 +3804,8 @@ if (g_script_debug_mode)
 		return(0);
 	}
 
-		char * pMemBuffer = new char[1024*128];
+		const int C_SCRIPT_MAX_SIZE = 1024*128;
+		char * pMemBuffer = new char[C_SCRIPT_MAX_SIZE];
 		pMemBuffer[0] = 0;
 
 		if (!pMemBuffer)
@@ -3644,12 +3817,12 @@ if (g_script_debug_mode)
 	//	LogMsg("Checking compression...");
 		if (comp)
 		{
-			dink_decompress(scriptFile.GetAsBytes(), pMemBuffer);
+			dink_decompress(scriptFile.GetAsBytes(), scriptFile.GetSize(), pMemBuffer, C_SCRIPT_MAX_SIZE);
 		}
 		else
 		{
 			
-			decompress_nocomp(scriptFile.GetAsBytes(), pMemBuffer);
+			decompress_nocomp(scriptFile.GetAsBytes(), scriptFile.GetSize(), pMemBuffer, C_SCRIPT_MAX_SIZE);
 
 		}
 
@@ -3675,7 +3848,7 @@ if (g_script_debug_mode)
 
 		if (g_script_debug_mode)
 		LogMsg("Script loaded by sprite %d into space %d.  Size is %d bytes.", sprite,script, g_scriptInstance[script]->end);
-	strcpy_safe(g_scriptInstance[script]->name, pScript);
+	SetScriptName(g_scriptInstance[script], pScript);
 	g_scriptInstance[script]->sprite = sprite;
 
 	if (set_sprite)
@@ -3720,33 +3893,33 @@ if (strcmp(pInput, crap) != 0)
 bool locate(int script, char proc[20])
 {
 
-	if (g_scriptInstance[script] == NULL) 
+	if (IsBadScriptIndex(script) || g_scriptInstance[script] == NULL) 
 	{
 		return(false);
 	}
 
 	int saveme = g_scriptInstance[script]->current;
 	g_scriptInstance[script]->current = 0;
-	char line[200];
+	char line[512];
 	char ev[3][100];
 	char temp[100];
 
-	while(read_next_line(script, line))
+	while(read_next_line(script, line, sizeof(line)))
 	{
 		strip_beginning_spaces(line);
 		memset(&ev, 0, sizeof(ev));
 
-		get_word(line, 1, ev[1]);
+		get_word(line, 1, ev[1], sizeof(ev[1]));
 
 		if (compare(ev[1], (char*)"VOID")) 
 		{
-			get_word(line, 2, ev[2]);
-			separate_string(ev[2], 1,'(',temp);
+			get_word(line, 2, ev[2], sizeof(ev[2]));
+			separate_string(ev[2], 1,'(',temp, sizeof(temp));
 			
 			if (compare(temp,proc))
 			{ 
 				//clean up vars so it is ready to run
-				if (g_scriptInstance[script]->sprite != 1000)
+				if (g_scriptInstance[script]->sprite >= 0 && g_scriptInstance[script]->sprite < C_MAX_SPRITES_AT_ONCE)
 				{
 					g_sprite[g_scriptInstance[script]->sprite].move_active = false;
 					g_sprite[g_scriptInstance[script]->sprite].move_nohard = false;
@@ -3771,6 +3944,8 @@ bool locate(int script, char proc[20])
 
 bool locate_goto(const char *proc, int script)
 {
+	if (IsBadScriptIndex(script) || g_scriptInstance[script] == NULL) return false;
+
 	const std::string label = DinkC::GotoLabel(proc);
 	if (label.empty())
 	{
@@ -3791,7 +3966,7 @@ bool locate_goto(const char *proc, int script)
 	}
 
 	char line[512];
-	while (read_next_line(script, line))
+	while (read_next_line(script, line, sizeof(line)))
 	{
 		strip_beginning_spaces(line);
 
@@ -3932,7 +4107,7 @@ int get_var(int script, char* name)
 }
 
 //redink1 changes for replacing var in string
-bool recurse_var_replace(int i, int script, char* line, char* prevar)
+bool recurse_var_replace(int i, int script, char* line, size_t lineSize, char* prevar)
 {
 	while (i < max_vars)
 	{
@@ -3947,12 +4122,12 @@ bool recurse_var_replace(int i, int script, char* line, char* prevar)
 			(prevar == NULL || (prevar != NULL && strstr(g_dglos.g_playerInfo.var[i].name, prevar))))
 		{
 			//Look for shorter variables
-			if (!recurse_var_replace(i + 1, script, line, g_dglos.g_playerInfo.var[i].name))
+			if (!recurse_var_replace(i + 1, script, line, lineSize, g_dglos.g_playerInfo.var[i].name))
 			{
 				//we didn't find any, so we replace!
 				char crap[20];
 				sprintf(crap, "%d", g_dglos.g_playerInfo.var[i].var);
-				replace(g_dglos.g_playerInfo.var[i].name, crap, line);
+				replace(g_dglos.g_playerInfo.var[i].name, crap, line, lineSize);
 				//return true;
 			}
 		}
@@ -3975,7 +4150,7 @@ bool var_compare( varman* lhs, varman* rhs )
 //redink1 changes for replacing var in string, 13 years later, not as hellish.
 //Still seems inefficient to create a vector on every line of DinkC that contains
 //a variable though.
-void var_replace( int script, char* line )
+void var_replace( int script, char* line, size_t lineSize )
 {
     char crap[255];
     if ( strchr( line, '&' ) != nullptr ) //This may not be necessary
@@ -3998,7 +4173,7 @@ void var_replace( int script, char* line )
         for ( auto& var : vars )
         {
             sprintf( crap, "%d", var->var );
-            replace( var->name, crap, line );
+            replace( var->name, crap, line, lineSize );
 
             if ( strchr( line, '&' ) == nullptr )
             {
@@ -4008,46 +4183,46 @@ void var_replace( int script, char* line )
     }
 }
 
-void decipher_string(char line[512], int script)
+//line is a buffer of lineSize bytes: values are put in only as far as they fit
+void decipher_string(char *line, int script, size_t lineSize)
 {
-	char crap[255];
 	char buffer[255];
 	char crab[255];
 	int mytime;
 
 	//redink1 replaced with recursive function for finding longest variable
     //recurse_var_replace( 1, script, line, NULL );
-    var_replace(script, line);
+    var_replace(script, line, lineSize);
 
-	if ((strchr(line, '&') != NULL) && (script != 0))
+	if ((strchr(line, '&') != NULL) && (script != 0) && !IsBadScriptIndex(script) && g_scriptInstance[script])
 	{
-		replace((char*)"&current_sprite",rt_ltoa(g_scriptInstance[script]->sprite, buffer, 10), line);
-		replace((char*)"&current_script",rt_ltoa(script, buffer, 10), line);
+		replace((char*)"&current_sprite",rt_ltoa(g_scriptInstance[script]->sprite, buffer, 10), line, lineSize);
+		replace((char*)"&current_script",rt_ltoa(script, buffer, 10), line, lineSize);
 		//v1.08 special variables.
-		replace((char*)"&return",rt_ltoa(g_dglos.g_returnint, buffer, 10), line);
-		replace((char*)"&arg1",rt_ltoa(g_scriptInstance[script]->arg1, buffer, 10), line);
-		replace((char*)"&arg2",rt_ltoa(g_scriptInstance[script]->arg2, buffer, 10), line);
-		replace((char*)"&arg3",rt_ltoa(g_scriptInstance[script]->arg3, buffer, 10), line);
-		replace((char*)"&arg4",rt_ltoa(g_scriptInstance[script]->arg4, buffer, 10), line);
-		replace((char*)"&arg5",rt_ltoa(g_scriptInstance[script]->arg5, buffer, 10), line);
-		replace((char*)"&arg6",rt_ltoa(g_scriptInstance[script]->arg6, buffer, 10), line);
-		replace((char*)"&arg7",rt_ltoa(g_scriptInstance[script]->arg7, buffer, 10), line);
-		replace((char*)"&arg8",rt_ltoa(g_scriptInstance[script]->arg8, buffer, 10), line);
-		replace((char*)"&arg9",rt_ltoa(g_scriptInstance[script]->arg9, buffer, 10), line);
+		replace((char*)"&return",rt_ltoa(g_dglos.g_returnint, buffer, 10), line, lineSize);
+		replace((char*)"&arg1",rt_ltoa(g_scriptInstance[script]->arg1, buffer, 10), line, lineSize);
+		replace((char*)"&arg2",rt_ltoa(g_scriptInstance[script]->arg2, buffer, 10), line, lineSize);
+		replace((char*)"&arg3",rt_ltoa(g_scriptInstance[script]->arg3, buffer, 10), line, lineSize);
+		replace((char*)"&arg4",rt_ltoa(g_scriptInstance[script]->arg4, buffer, 10), line, lineSize);
+		replace((char*)"&arg5",rt_ltoa(g_scriptInstance[script]->arg5, buffer, 10), line, lineSize);
+		replace((char*)"&arg6",rt_ltoa(g_scriptInstance[script]->arg6, buffer, 10), line, lineSize);
+		replace((char*)"&arg7",rt_ltoa(g_scriptInstance[script]->arg7, buffer, 10), line, lineSize);
+		replace((char*)"&arg8",rt_ltoa(g_scriptInstance[script]->arg8, buffer, 10), line, lineSize);
+		replace((char*)"&arg9",rt_ltoa(g_scriptInstance[script]->arg9, buffer, 10), line, lineSize);
 
-		if (decipher_savegame != 0)
+		if (decipher_savegame > 0 && decipher_savegame < 10) //the buttons that exist
 		{
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 1)    replace((char*)"&buttoninfo", "Attack", line);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 1)    replace((char*)"&buttoninfo", "Attack", line, lineSize);
 			else
-				if (g_dglos.g_playerInfo.button[decipher_savegame] == 2)    replace((char*)"&buttoninfo", "Talk/Examine", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 3)    replace((char*)"&buttoninfo", "Magic", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 4)    replace((char*)"&buttoninfo", "Item Screen", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 5)    replace((char*)"&buttoninfo", "Main Menu", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 6)    replace((char*)"&buttoninfo", "Map", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 7)    replace((char*)"&buttoninfo", "Unused", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 8)    replace((char*)"&buttoninfo", "Unused", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 9)    replace((char*)"&buttoninfo", "Unused", line);
-			if (g_dglos.g_playerInfo.button[decipher_savegame] == 10)   replace((char*)"&buttoninfo", "Unused", line);
+				if (g_dglos.g_playerInfo.button[decipher_savegame] == 2)    replace((char*)"&buttoninfo", "Talk/Examine", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 3)    replace((char*)"&buttoninfo", "Magic", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 4)    replace((char*)"&buttoninfo", "Item Screen", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 5)    replace((char*)"&buttoninfo", "Main Menu", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 6)    replace((char*)"&buttoninfo", "Map", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 7)    replace((char*)"&buttoninfo", "Unused", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 8)    replace((char*)"&buttoninfo", "Unused", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 9)    replace((char*)"&buttoninfo", "Unused", line, lineSize);
+			if (g_dglos.g_playerInfo.button[decipher_savegame] == 10)   replace((char*)"&buttoninfo", "Unused", line, lineSize);
 		}
 	}
 
@@ -4060,7 +4235,7 @@ void decipher_string(char line[512], int script)
 			
 				if (!FileExists(autoSave))
 				{
-					sprintf(line, "Auto Save - None yet");
+					snprintf(line, lineSize, "Auto Save - None yet");
 				} else
 				{
 					mytime = 0;
@@ -4075,22 +4250,22 @@ void decipher_string(char line[512], int script)
 						description = db.GetVar("description")->GetString();
 					}
 
-					sprintf(line, "Auto Save - %d:%02d - %s", (mytime / 60), mytime - ((mytime / 60) * 60), description.c_str());
+					snprintf(line, lineSize, "Auto Save - %d:%02d - %s", (mytime / 60), mytime - ((mytime / 60) * 60), description.c_str());
 				}
 			} else
 			{
 	
-				sprintf(crap, "%ssave%d.dat",g_dglo.m_savePath.c_str(), decipher_savegame);   
+				const string saveFileName = g_dglo.m_savePath + "save" + toString(decipher_savegame) + ".dat";
 				
-				if (FileExists(crap))
+				if (FileExists(saveFileName))
 				{
 					load_game_small(decipher_savegame, crab, &mytime);
 					//redink1 fix for savegame time bug
-					sprintf(line, "Slot %d - %d:%02d - %s", decipher_savegame, (mytime / 60), mytime - ((mytime / 60) * 60) , crab);
+					snprintf(line, lineSize, "Slot %d - %d:%02d - %s", decipher_savegame, (mytime / 60), mytime - ((mytime / 60) * 60) , crab);
 					//sprintf(line, "In Use");  
 				} else
 				{
-					sprintf(line, "Slot %d - Empty",decipher_savegame);
+					snprintf(line, lineSize, "Slot %d - Empty",decipher_savegame);
 				}
 			}
 		}
@@ -4099,7 +4274,8 @@ void decipher_string(char line[512], int script)
 bool get_parms(char proc_name[20], int32 script, char *h, int32 p[10])
 {
 	memset(g_nlist, 0, 10 * sizeof(int32)); //oops:  https://www.dinknetwork.com/forum.cgi?MID=207892&Posts=10
-	char crap[256];
+	char crap[512];
+	crap[0] = 0;
 	strip_beginning_spaces(h);
 	if (h[0] == '(')
 	{
@@ -4122,9 +4298,9 @@ bool get_parms(char proc_name[20], int32 script, char *h, int32 p[10])
 
 
 			if (strchr(h, ',') != NULL) 
-				separate_string(h, 1,',',crap); else
+				separate_string(h, 1,',',crap, sizeof(crap)); else
 				if (strchr(h, ')') != NULL) 
-					separate_string(h, 1,')',crap);
+					separate_string(h, 1,')',crap, sizeof(crap));
 
 
 			h = &h[strlen(crap)];     
@@ -4132,7 +4308,7 @@ bool get_parms(char proc_name[20], int32 script, char *h, int32 p[10])
 
 			if (crap[0] == '&')
 			{
-				replace(" ", "", crap);
+				replace(" ", "", crap, sizeof(crap));
 				//  Msg("Found %s, 1st is %c",crap, crap[0]);    
 				decipher(crap, script);
 			}
@@ -4144,11 +4320,18 @@ bool get_parms(char proc_name[20], int32 script, char *h, int32 p[10])
 			if (p[i] == 2)
 			{
 				// Msg("Checking for string..");
-				separate_string(h, 2,'"',crap);
-				h = &h[strlen(crap)+2];     
+				separate_string(h, 2,'"',crap, sizeof(crap));
+				{
+					//step over the text and its two quotes, but not past the end of the line if they aren't there
+					size_t skip = strlen(crap)+2;
+					const size_t left = strlen(h);
+					if (skip > left) skip = left;
+					h = &h[skip];
+				}
 
 				//Msg("Found %s",crap);    
-				strcpy_safe(slist[i], crap);
+				strncpy(slist[i], crap, sizeof(slist[i])-1);
+				slist[i][sizeof(slist[i])-1] = 0;
 			}
 
 			if ( p[i+1] == 0)
@@ -4263,7 +4446,7 @@ int add_callback(char name[20], int n1, int n2, int script)
 			g_dglos.g_scriptCallback[k].min = n1;
 			g_dglos.g_scriptCallback[k].max = n2;
 			g_dglos.g_scriptCallback[k].owner = script;
-			strcpy_safe(g_dglos.g_scriptCallback[k].name, name);
+			strncpy(g_dglos.g_scriptCallback[k].name, name, sizeof(g_dglos.g_scriptCallback[k].name)-1); //(the memset above ends it)
 
 			if (g_script_debug_mode) LogMsg("Callback added to %d.", k);
 			return(k);
@@ -4363,6 +4546,8 @@ void check_frame_status(int h, int frame)
 void FreeSequence(int seq)
 {
 	assert(seq && seq < C_MAX_SEQUENCES);
+
+	if (seq < 0 || seq >= C_MAX_SEQUENCES) return;
 		
 	if (1)
 	{
@@ -4375,7 +4560,7 @@ void FreeSequence(int seq)
 			//LogMsg("Deleting seq %d, frame %d  (%d) (image: %d)", seq, i, g_dglos.g_seq[seq].frame[1]+i, g_dglos.g_picInfo[g_dglos.g_seq[seq].frame[1]+i] );
 			int picIndex = g_dglos.g_seq[seq].frame[1] + i;
 			
-			if (picIndex  >= C_MAX_SPRITES_ADDRESSABLE)
+			if (picIndex < 0 || picIndex  >= C_MAX_SPRITES_ADDRESSABLE)
 			{
 				LogError("FreeSequence trying to delete illegal picindex %d", picIndex);
 				
@@ -4424,7 +4609,8 @@ bool check_seq_status(int seq, int frame)
 	if (seq == 0) return true;
 	if (seq < 0 || seq >= C_MAX_SEQUENCES)
 	{
-		assert(!"Illegal sequence!");
+		LogMsg("Sequence %d doesn't exist, ignoring it", seq);
+		return false;
 	}
 	if (g_dglos.g_seq[seq].active == false) 
 	{
@@ -4446,8 +4632,7 @@ LogMsg("Seq %d missing?", seq);
 
 	if (frame < 0 || frame >= C_MAX_SPRITE_FRAMES)
 	{
-		//invalid!
-		assert(!"Illegal sprite frame. Track where it came from!");
+		//invalid! (the number can come from a script or a map, so no assert)
 		return true; //avoid crash
 	}
 
@@ -4516,8 +4701,9 @@ int say_text(char text[512], int h, int script)
 
 	}
 	*plast_text = crap2;    
-	strcpy_safe(g_sprite[crap2].text, text);
-	g_sprite[crap2].kill = (int)strlen(text) * text_timer;
+	strncpy(g_sprite[crap2].text, text, sizeof(g_sprite[crap2].text)-1);
+	g_sprite[crap2].text[sizeof(g_sprite[crap2].text)-1] = 0;
+	g_sprite[crap2].kill = (int)strlen(g_sprite[crap2].text) * text_timer;
 	if (g_sprite[crap2].kill < text_min) g_sprite[crap2].kill = text_min;
 	g_sprite[crap2].damage = -1;
 	g_sprite[crap2].owner = h;
@@ -4550,8 +4736,9 @@ int say_text_xy(char text[512], int mx, int my, int script)
 
 	}
 	*plast_text = crap2;    
-	strcpy_safe(g_sprite[crap2].text, text);
-	g_sprite[crap2].kill = (int)strlen(text) * text_timer;
+	strncpy(g_sprite[crap2].text, text, sizeof(g_sprite[crap2].text)-1);
+	g_sprite[crap2].text[sizeof(g_sprite[crap2].text)-1] = 0;
+	g_sprite[crap2].kill = (int)strlen(g_sprite[crap2].text) * text_timer;
 	if (g_sprite[crap2].kill < text_min) g_sprite[crap2].kill = text_min;
 	g_sprite[crap2].damage = -1;
 	g_sprite[crap2].nohit = 1;
@@ -4567,7 +4754,7 @@ int say_text_xy(char text[512], int mx, int my, int script)
 int does_sprite_have_text(int sprite)
 {
 	//Msg("getting callback # with %d..", sprite);
-	for (int k = 1; k <= C_MAX_SPRITES_AT_ONCE; k++)
+	for (int k = 1; k < C_MAX_SPRITES_AT_ONCE; k++)
 	{
 		if (   g_sprite[k].active) if (g_sprite[k].owner == sprite) if (g_sprite[k].brain == 8) 
 		{
@@ -4607,13 +4794,19 @@ void make_function(char file[10], char func[20])
 	//See if it already exists
 	bool exists = false;
 	int i;
-	for (i = 0; strlen(g_dglos.g_playerInfo.func[i].func) > 0 && i < 100; i++)
+	for (i = 0; i < 100 && strlen(g_dglos.g_playerInfo.func[i].func) > 0; i++)
 	{
 		if (compare(func, g_dglos.g_playerInfo.func[i].func))
 		{
 			exists = true;
 			break;
 		}
+	}
+
+	if (i >= 100)
+	{
+		LogMsg("Error:  Can't add global function %s, all 100 are in use.", func);
+		return;
 	}
 
 	if (exists)
@@ -4715,7 +4908,7 @@ next:
 		goto next2;
 	}
 
-	if (strchr(newname, ';') != NULL) replace(";", "", newname); 
+	if (strchr(newname, ';') != NULL) replace(";", "", newname, strlen(newname)+1); 
 
 	//redink1 fixed for scope and such
 	k = get_var(script, newname);
@@ -4830,15 +5023,21 @@ next2:
 	return(newret);
 }
 
-void get_word(char line[300], int word, char *crap)
+//crap is a buffer of crapSize bytes; a word that is longer is cut to fit
+void get_word(char *line, int word, char *crap, size_t crapSize)
 {
+	if (crapSize == 0) return;
+
 	int cur = 0;
 
 	bool space_mode = false;
-	char save_word[100];
+	char save_word[512];
 	save_word[0] = 0;
+	size_t wordLen = 0;
+	const size_t wordRoom = rt_min(crapSize, sizeof(save_word)) - 1;
+	const size_t lineLen = strlen(line);
 
-	for (int k = 0; k < strlen(line); k++)
+	for (size_t k = 0; k < lineLen; k++)
 	{
 
 		if (space_mode == true)
@@ -4846,7 +5045,8 @@ void get_word(char line[300], int word, char *crap)
 			if (line[k] != ' ')
 			{
 				space_mode = false;
-				strcpy_safe(save_word, "");
+				save_word[0] = 0;
+				wordLen = 0;
 
 			}
 		}
@@ -4858,12 +5058,17 @@ void get_word(char line[300], int word, char *crap)
 				cur++;        
 				if (word == cur) goto done;
 				space_mode = true;
-				strcpy_safe(save_word, "");
+				save_word[0] = 0;
+				wordLen = 0;
 
 				goto dooba;
 			} else
 			{
-				strchar(save_word, line[k]);
+				if (wordLen < wordRoom)
+				{
+					save_word[wordLen++] = line[k];
+					save_word[wordLen] = 0;
+				}
 
 			}
 		}
@@ -4880,7 +5085,7 @@ dooba:;
 
 done:
 
-	strcpy_safe(crap, save_word);
+	strcpy_safe(crap, save_word); //fits, see wordRoom
 
 	//Msg("word %d of %s is %s.", word, line, crap);
 }
@@ -4891,7 +5096,7 @@ int var_figure(char h[512], int script)
 	int ret = 0;
 	int n1 = 0, n2 = 0;
 	//Msg("Figuring out %s...", h);
-	get_word(h, 2, crap);
+	get_word(h, 2, crap, sizeof(crap));
 	//Msg("Word two is %s...", crap);
 
 	if (compare(crap, (char*)""))
@@ -4901,7 +5106,7 @@ int var_figure(char h[512], int script)
 		if (h[0] == '&')
 		{
 			//its a var possibly
-			decipher_string(h, script);
+			decipher_string(h, script, 512); //h is always one of the 512 byte line buffers
 		} 
 
 		//Msg("truth is %s", h);
@@ -4910,19 +5115,19 @@ int var_figure(char h[512], int script)
 		return(ret);
 	}
 
-	get_word(h, 1, crap);
+	get_word(h, 1, crap, sizeof(crap));
 	//Msg("Comparing %s...", crap);
 
-	decipher_string(crap,script);
+	decipher_string(crap,script, sizeof(crap));
 	n1 = (int)atol(crap);
 
-	get_word(h, 3, crap);
-	replace(")", "", crap);
+	get_word(h, 3, crap, sizeof(crap));
+	replace(")", "", crap, sizeof(crap));
 	//Msg("to  %s...", crap);
-	decipher_string(crap,script);
+	decipher_string(crap,script, sizeof(crap));
 	n2 = (int)atol(crap);
 
-	get_word(h, 2, crap);
+	get_word(h, 2, crap, sizeof(crap));
 	//if (g_script_debug_mode) LogMsg("Compared %d to %d",n1, n2);
 
 	if (compare(crap, (char*)"=="))
@@ -5064,22 +5269,28 @@ bool talk_get(int script)
 	{
 
 redo:
-		read_next_line(script, line);
+		line[0] = 0;
+		if (!read_next_line(script, line, sizeof(line)) && line[0] == 0)
+		{
+			//the script ended inside the menu
+			LogMsg("Error: choice_start() without choice_end() in script %s.", g_scriptInstance[script]->name);
+			return(false);
+		}
 		strip_beginning_spaces(line);
 		//Msg("Comparing to %s.", line);
 
-		get_word(line, 1, checker);
+		get_word(line, 1, checker, sizeof(checker));
 
 		if (compare(checker, (char*)"set_y"))
 		{
-			get_word(line, 2, checker);
+			get_word(line, 2, checker, sizeof(checker));
 			g_dglos.g_talkInfo.newy = (int)atol(checker);
 			goto redo;
 		}
 
 		if (compare(checker, (char*)"set_title_color"))
 		{
-			get_word(line, 2, checker);
+			get_word(line, 2, checker, sizeof(checker));
 			g_dglos.g_talkInfo.color = (int)atol(checker);
 			goto redo;
 		}
@@ -5095,30 +5306,30 @@ redo:
 
 morestuff:
 
-		separate_string(line, 1, '(', check);
+		separate_string(line, 1, '(', check, sizeof(check));
 		strip_beginning_spaces(check);
 
 		if (compare(check, (char*)"title_start"))
 		{
-			while(read_next_line(script, line))
+			while(read_next_line(script, line, sizeof(line)))
 			{
 				strcpy_safe(check, line);    
 				strip_beginning_spaces(line);
-				get_word(line, 1, checker);
-				separate_string(line, 1, '(', check);
+				get_word(line, 1, checker, sizeof(checker));
+				separate_string(line, 1, '(', check, sizeof(check));
 				strip_beginning_spaces(check);
 
 				if (compare(check, (char*)"title_end"))
 				{
-					replace((char*)"\n\n\n\n",(char*)"\n \n", g_dglos.g_talkInfo.buffer);
-					replace((char*)"\n\n",(char*)"\n", g_dglos.g_talkInfo.buffer);
+					replace((char*)"\n\n\n\n",(char*)"\n \n", g_dglos.g_talkInfo.buffer, sizeof(g_dglos.g_talkInfo.buffer));
+					replace((char*)"\n\n",(char*)"\n", g_dglos.g_talkInfo.buffer, sizeof(g_dglos.g_talkInfo.buffer));
 					goto redo;
 				}
 
 				line[strlen(line)] = 0;
 			
-				decipher_string(line, script);
-				strcat(g_dglos.g_talkInfo.buffer, line);
+				decipher_string(line, script, sizeof(line));
+				strncat(g_dglos.g_talkInfo.buffer, line, sizeof(g_dglos.g_talkInfo.buffer) - strlen(g_dglos.g_talkInfo.buffer) - 1);
 				//talk.buffer[strlen(talk.buffer)-1] = 0;   
 			}
 
@@ -5155,7 +5366,7 @@ morestuff:
 
 		}
 
-		separate_string(line, 1, '\"', check);
+		separate_string(line, 1, '\"', check, sizeof(check));
 		strip_beginning_spaces(check);
 
 		//Msg("Check is %s.",check);
@@ -5171,8 +5382,8 @@ morestuff:
 				return(false);
 			}
 
-			separate_string(check, 2, '(', checker);      
-			separate_string(checker, 1, ')', check);      
+			separate_string(check, 2, '(', checker, sizeof(checker));      
+			separate_string(checker, 1, ')', check, sizeof(check));      
 
 			//Msg("Running %s through var figure..", check);
 			if (var_figure(check, script) == 0)
@@ -5183,9 +5394,9 @@ morestuff:
 				//said NO to statement
 			}
 			//Msg("Answer is yes.");
-			separate_string(line, 1, ')', check);      
+			separate_string(line, 1, ')', check, sizeof(check));      
 
-			p = &line[strlen(check)+1];
+			p = &line[rt_min(strlen(check)+1, strlen(line))];
 
 			strcpy_safe(check, p);
 
@@ -5196,7 +5407,7 @@ morestuff:
 			goto morestuff;
 		}
 
-		separate_string(line, 2, '\"', check);
+		separate_string(line, 2, '\"', check, sizeof(check));
 		strip_beginning_spaces(check);
 #ifdef _DEBUG		
 		//LogMsg("Line %d is %s.",cur,check);
@@ -5207,10 +5418,25 @@ morestuff:
 		}
 
 		retnum++;
+
+		if (cur > 20)
+		{
+			//the menu holds 20 choices, any more are left out
+			goto redo;
+		}
+
 		decipher_savegame = retnum;
-		decipher_string(check, script);              
+		decipher_string(check, script, sizeof(check));              
 		decipher_savegame = 0;
-		strcpy_safe(g_dglos.g_talkInfo.line[cur], check);
+
+		{
+			//A choice has 101 bytes.  Longer text has always run on into the bytes of the choices after it (and shows
+			//in full if it's the last one), so that still happens, but only up to the end of the choices.
+			const size_t room = sizeof(g_dglos.g_talkInfo.line) - (size_t)cur * sizeof(g_dglos.g_talkInfo.line[0]);
+			const size_t length = rt_min(strlen(check), room-1);
+			memcpy(g_dglos.g_talkInfo.line[cur], check, length);
+			g_dglos.g_talkInfo.line[cur][length] = 0;
+		}
 		g_dglos.g_talkInfo.line_return[cur] = retnum;
 		cur++;
 	}
@@ -5295,10 +5521,10 @@ void check_midi(void)
 	char hold[20];
 
 	if (!g_dglos.midi_active) return;
-	if (g_MapInfo.music[*pmap] != 0)
+	if (g_MapInfo.music[SafeMapIndex(*pmap)] != 0)
 	{
 
-		if (g_MapInfo.music[*pmap] == -1)
+		if (g_MapInfo.music[SafeMapIndex(*pmap)] == -1)
 		{
 			//kill music
 			LogMsg("Stopped cd");
@@ -5306,15 +5532,15 @@ void check_midi(void)
 
 		}
 
-		if (g_MapInfo.music[*pmap] > 1000) 
+		if (g_MapInfo.music[SafeMapIndex(*pmap)] > 1000) 
 		{
-				sprintf(hold, "%d.mid",g_MapInfo.music[*pmap]-1000);
+				sprintf(hold, "%d.mid",g_MapInfo.music[SafeMapIndex(*pmap)]-1000);
 				
 				PlayMidi(hold);
 		} else
 		{
 			//there is music associated with this screen
-			sprintf(hold, "%d.mid",g_MapInfo.music[*pmap]);
+			sprintf(hold, "%d.mid",g_MapInfo.music[SafeMapIndex(*pmap)]);
 			PlayMidi(hold);
 		}
 		
@@ -5351,17 +5577,18 @@ void get_right(char line[512], char thing[100], char *ret)
 	strcpy_safe(ret, dumb);
 }
 
-void int_prepare(char line[256], int script)
+void int_prepare(char *line, int script)
 {
 	int def = 0;
-	char hold[256];
-	strcpy_safe(hold, line);
+	const string hold = line;
 	char name[100];
-	char crap[256];
-	replace("="," ",line);
-	strcpy_safe(crap, line);
-	separate_string(crap, 1,';',line);
-	get_word(line, 2, name);
+	char crap[512];
+	const size_t lineSize = strlen(line)+1; //what's put back in it below is never longer than what it holds now
+	replace("="," ",line, lineSize);
+	strncpy(crap, line, sizeof(crap)-1);
+	crap[sizeof(crap)-1] = 0;
+	separate_string(crap, 1,';',line, lineSize);
+	get_word(line, 2, name, sizeof(name));
 
 	if (name[0] != '&')
 	{
@@ -5372,7 +5599,7 @@ void int_prepare(char line[256], int script)
 
 	make_int(name, def,script, script);
 
-	strcpy_safe(line, hold);
+	strcpy_safe(line, hold.c_str()); //as long as it was
 
 }
 
@@ -5454,7 +5681,7 @@ int change_edit_char(int h,  int val, unsigned char * change)
 int32 change_sprite_noreturn(int32 h,  int32 val, int32 * change)
 {
 	//Msg("Searching sprite %s with val %d.  Cur is %d", h, val, *change);
-	if (h >= C_MAX_SPRITES_AT_ONCE || g_sprite[h].active == false) return(-1);
+	if (h < 0 || h >= C_MAX_SPRITES_AT_ONCE || g_sprite[h].active == false) return(-1);
 
 	{
 		*change = val;
@@ -5759,20 +5986,20 @@ void update_play_changes( void )
 	for (int j = 1; j < 100; j++)
 	{
 		if (g_dglos.g_smallMap.sprite[j].active)
-			if (g_dglos.g_playerInfo.spmap[*pmap].type[j] != 0)
+			if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] != 0)
 			{
 				//lets make some changes, player has extra info
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 1) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 1) 
 				{
 					g_dglos.g_smallMap.sprite[j].active = 0;
 				}       
 
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 2) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 2) 
 				{
 					g_dglos.g_smallMap.sprite[j].type = 1;
 					g_dglos.g_smallMap.sprite[j].hard = 1;
 				}
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 3)
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 3)
 				{
 
 					//      Msg("Changing sprite %d", j);
@@ -5781,36 +6008,36 @@ void update_play_changes( void )
 
 				}
 
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 4) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 4) 
 				{
 					g_dglos.g_smallMap.sprite[j].type = 1;
 					g_dglos.g_smallMap.sprite[j].hard = 0;
 				}
 
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 5) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 5) 
 				{
 					g_dglos.g_smallMap.sprite[j].type = 0;
 					g_dglos.g_smallMap.sprite[j].hard = 0;
 				}
 
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 6) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 6) 
 				{
 					g_dglos.g_smallMap.sprite[j].active = 0;
 
 				}       
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 7) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 7) 
 				{
 					g_dglos.g_smallMap.sprite[j].active = 0;
 
 				}       
-				if (g_dglos.g_playerInfo.spmap[*pmap].type[j] == 8) 
+				if (g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[j] == 8) 
 				{
 					g_dglos.g_smallMap.sprite[j].active = 0;
 
 				}       
 
-				g_dglos.g_smallMap.sprite[j].seq = g_dglos.g_playerInfo.spmap[*pmap].seq[j];
-				g_dglos.g_smallMap.sprite[j].frame = g_dglos.g_playerInfo.spmap[*pmap].frame[j];
+				g_dglos.g_smallMap.sprite[j].seq = g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].seq[j];
+				g_dglos.g_smallMap.sprite[j].frame = g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].frame[j];
 				strcpy_safe(g_dglos.g_smallMap.sprite[j].script, "");
 			}
 	}
@@ -6823,6 +7050,7 @@ void fill_back_sprites(void )
 	int highest_sprite;
 
 	memset(&bs,0,sizeof(bs));
+	memset(&rank,0,sizeof(rank));
 	int hs;
 
 	for (int r1 = 1; r1 < 100; r1++)
@@ -6949,7 +7177,7 @@ void fill_screen(int num)
 	LogMsg("Filling screen with %d", num);
 #endif
 	DDBLTFX     ddbltfx;
-	ddbltfx.dwFillColor = num;
+	ddbltfx.dwFillColor = num & 255; //a palette index
 	lpDDSBackGround->Blt(NULL ,NULL,NULL, DDBLT_COLORFILL | DDBLT_WAIT, &ddbltfx);
 }
 
@@ -7057,6 +7285,10 @@ int process_line (int script, char *pLineIn, bool doelse)
 	char * h, *p;
 	int i;
 
+	//the sizes of the line, temp and ev[] buffers below, however they are allocated
+	const size_t C_LINE_SIZE = 512;
+	const size_t C_EV_SIZE = 100;
+
 	int uglyReturn = 0;
 
 #ifdef C_STACK_HACK
@@ -7105,7 +7337,7 @@ int process_line (int script, char *pLineIn, bool doelse)
 
 	for ( i=1; i <= 14; i++)
 	{
-		if (separate_string(h, i,' ',ev[i]) == false) goto pass;
+		if (separate_string(h, i,' ',ev[i], C_EV_SIZE) == false) goto pass;
 	}
 
 pass:
@@ -7139,9 +7371,9 @@ pass:
 		//this procedure has been passed a conditional statement finder
 		//what kind of conditional statement is it?
 		p = h;              
-		separate_string(h, 2,')',temp);
+		separate_string(h, 2,')',temp, C_LINE_SIZE);
 		//Msg("We found %s, woah!", temp);
-		separate_string(h, 1,')',ev[1]);
+		separate_string(h, 1,')',ev[1], C_EV_SIZE);
 
 #ifdef _DEBUG
         //LogMsg("Ok, turned h %s to  ev1 %s.",h,ev[1]);
@@ -7158,8 +7390,8 @@ pass:
 			h = &h[1];
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
-			replace("==", "", temp);
-			sprintf(line, "%d == %s", g_dglos.g_returnint, temp); 
+			replace("==", "", temp, C_LINE_SIZE);
+			snprintf(line, C_LINE_SIZE, "%d == %s", g_dglos.g_returnint, temp); 
 			g_dglos.g_returnint = var_figure(line, script);                   
 			strcpy_safe(h, "\n");
 			ugly_return(0);
@@ -7170,8 +7402,8 @@ pass:
 			h = &h[1];
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
-			replace("==", "", temp);
-			sprintf(line, "%d > %s", g_dglos.g_returnint, temp); 
+			replace("==", "", temp, C_LINE_SIZE);
+			snprintf(line, C_LINE_SIZE, "%d > %s", g_dglos.g_returnint, temp); 
 			g_dglos.g_returnint = var_figure(line, script);                   
 			strcpy_safe(h, "\n");
 			ugly_return(0);
@@ -7182,8 +7414,8 @@ pass:
 			h = &h[1];
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
-			replace("==", "", temp);
-			sprintf(line, "%d < %s", g_dglos.g_returnint, temp); 
+			replace("==", "", temp, C_LINE_SIZE);
+			snprintf(line, C_LINE_SIZE, "%d < %s", g_dglos.g_returnint, temp); 
 			g_dglos.g_returnint = var_figure(line, script);                   
 			strcpy_safe(h, "\n");
 			ugly_return(0);
@@ -7194,8 +7426,8 @@ pass:
 			h = &h[1];
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
-			replace("==", "", temp);
-			sprintf(line, "%d <= %s", g_dglos.g_returnint, temp);
+			replace("==", "", temp, C_LINE_SIZE);
+			snprintf(line, C_LINE_SIZE, "%d <= %s", g_dglos.g_returnint, temp);
 			g_dglos.g_returnint = var_figure(line, script);
 			strcpy_safe(h, "\n");
 			ugly_return(0);
@@ -7205,8 +7437,8 @@ pass:
 			h = &h[1];
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
-			replace("==", "", temp);
-			sprintf(line, "%d >= %s", g_dglos.g_returnint, temp);
+			replace("==", "", temp, C_LINE_SIZE);
+			snprintf(line, C_LINE_SIZE, "%d >= %s", g_dglos.g_returnint, temp);
 			g_dglos.g_returnint = var_figure(line, script);
 			strcpy_safe(h, "\n");
 			ugly_return(0);
@@ -7218,8 +7450,8 @@ pass:
 			h = &h[1];
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
-			replace("==", "", temp);
-			sprintf(line, "%d != %s", g_dglos.g_returnint, temp); 
+			replace("==", "", temp, C_LINE_SIZE);
+			snprintf(line, C_LINE_SIZE, "%d != %s", g_dglos.g_returnint, temp); 
 			g_dglos.g_returnint = var_figure(line, script);                   
 			strcpy_safe(h, "\n");
 			ugly_return(0);
@@ -7244,8 +7476,8 @@ pass:
 		{
 			h = &h[1];
 
-			separate_string(h, 1,')',line);
-			h = &h[strlen(line)+1];
+			separate_string(h, 1,')',line, C_LINE_SIZE);
+			h = &h[rt_min(strlen(line)+1, strlen(h))];
 			g_dglos.g_returnint = var_figure(line, script);         
 			strcpy_safe(pLineIn, h); 
 
@@ -7263,7 +7495,7 @@ pass:
 	if (strchr(ev[1], '(') != NULL) 
 	{
 		//Msg("Has a (, lets change it");
-		separate_string(h, 1,'(',ev[1]);
+		separate_string(h, 1,'(',ev[1], C_EV_SIZE);
 		//Msg("Ok, first is now %s",ev[1]);
 	}
 
@@ -7622,7 +7854,7 @@ pass:
 			int32 p[20] = {1,1,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				add_exp(g_nlist[0], g_nlist[1], true);
+				if (!IsBadSpriteIndex(g_nlist[1], ev[1])) add_exp(g_nlist[0], g_nlist[1], true);
 			}
 
 			strcpy_safe(pLineIn, h);  
@@ -7740,7 +7972,7 @@ pass:
 
 				if (g_nlist[1] != 1000)
 					kill_text_owned_by(g_nlist[1]);   
-				decipher_string(slist[0], script);               
+				decipher_string(slist[0], script, sizeof(slist[0]));               
 				g_dglos.g_returnint = say_text(slist[0], g_nlist[1], script);
 				//Msg("Just said %s.", slist[0]);
 			}
@@ -7837,7 +8069,7 @@ pass:
 		{
 
 			if (g_dglos.weapon_script != 0) if (locate(g_dglos.weapon_script, "DISARM")) run_script(g_dglos.weapon_script);
-			g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[*pcur_weapon].name, 1000, false);
+			g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].name, 1000, false);
 			if (locate(g_dglos.weapon_script, "ARM")) run_script(g_dglos.weapon_script);
 
 
@@ -7849,7 +8081,7 @@ pass:
 
 
 			if (g_dglos.magic_script != 0) if (locate(g_dglos.magic_script, "DISARM")) run_script(g_dglos.magic_script);
-			g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[*pcur_magic].name, 1000, false);
+			g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].name, 1000, false);
 			if (locate(g_dglos.magic_script, "ARM")) run_script(g_dglos.magic_script);
 
 			ugly_return(0);
@@ -7860,10 +8092,10 @@ pass:
 		{
 			//Msg("Loading map %d..",*pmap);  
 			update_screen_time();
-			load_map(g_MapInfo.loc[*pmap]);
+			load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
 
 			//redink1 fix for correct indicator on mini-map
-			if (g_MapInfo.indoor[*pmap] == 0)
+			if (g_MapInfo.indoor[SafeMapIndex(*pmap)] == 0)
 				g_dglos.g_playerInfo.last_map = *pmap;
 			ugly_return(0);
 		}
@@ -7900,7 +8132,7 @@ pass:
 				kill_text_owned_by(1);  
 				kill_returning_stuff(script);
 
-				decipher_string(slist[0], script);               
+				decipher_string(slist[0], script, sizeof(slist[0]));               
 				sprite = say_text(slist[0], g_nlist[1], script);
 				g_dglos.g_returnint = sprite;
 				g_sprite[sprite].callback = script;
@@ -7931,7 +8163,7 @@ pass:
 				}
 
 				kill_returning_stuff(script);
-				decipher_string(slist[0], script);               
+				decipher_string(slist[0], script, sizeof(slist[0]));               
 				sprite = say_text(slist[0], g_nlist[1], script);
 				g_dglos.g_returnint = sprite;
 				g_sprite[sprite].callback = script;
@@ -7956,7 +8188,7 @@ pass:
 
 				//LogMsg("Say_stop_xy: Adding %s", slist[0]);
 				kill_returning_stuff(script);
-				decipher_string(slist[0], script);               
+				decipher_string(slist[0], script, sizeof(slist[0]));               
 				sprite = say_text_xy(slist[0], g_nlist[1], g_nlist[2], script);
 				g_sprite[sprite].callback = script;
 				g_sprite[sprite].live = true;
@@ -7980,7 +8212,7 @@ pass:
 			if (get_parms(ev[1], script, h, p))
 			{
 				kill_returning_stuff(script);
-				decipher_string(slist[0], script);               
+				decipher_string(slist[0], script, sizeof(slist[0]));               
 				sprite = say_text_xy(slist[0], g_nlist[1], g_nlist[2], script);                             
 				g_dglos.g_returnint = sprite;
 				strcpy_safe(pLineIn, h);               
@@ -8065,7 +8297,19 @@ pass:
 			if (get_parms(ev[1], script, h, p))
 			{
 
-				g_scriptInstance[script]->sprite = g_nlist[0];
+				//0 (no sprite), a sprite, or 1000 (survives screen changes): anything else was never a sprite
+				if (g_nlist[0] == 1000 || (g_nlist[0] >= 0 && g_nlist[0] < C_MAX_SPRITES_AT_ONCE))
+				{
+					g_scriptInstance[script]->sprite = g_nlist[0];
+				}
+				else if (g_nlist[0] < 0)
+				{
+					g_scriptInstance[script]->sprite = 0;
+				}
+				else
+				{
+					LogMsg("script_attach: %d is not a sprite, ignoring", g_nlist[0]);
+				}
 			}
 			strcpy_safe(pLineIn, h);  
 			ugly_return(0);
@@ -8080,6 +8324,13 @@ pass:
 			{
 				update_play_changes();
 				int l = g_nlist[0];
+				if (IsBadSpriteIndex(l, ev[1]) || !SequenceIsValid(g_sprite[l].pseq)
+					|| g_sprite[l].pframe < 0 || g_sprite[l].pframe > C_MAX_SPRITE_FRAMES
+					|| !IsValidPicIndex(g_dglos.g_seq[g_sprite[l].pseq].frame[g_sprite[l].pframe]))
+				{
+					strcpy_safe(pLineIn, h);
+					ugly_return(0);
+				}
 				rtRect32 mhard;
 				mhard = g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[l].pseq].frame[g_sprite[l].pframe]].hardbox;
 				OffsetRect(&mhard, (g_sprite[l].x- 20), g_sprite[l].y);
@@ -8135,6 +8386,11 @@ pass:
 				if (g_nlist[0] == 0)
 				{
 					LogMsg("Error: sp_script cannot process sprite 0??");  
+					ugly_return(0);
+				}
+				if (IsBadSpriteIndex(g_nlist[0], (char*)"sp_script"))
+				{
+					g_dglos.g_returnint = 0;
 					ugly_return(0);
 				}
 				kill_scripts_owned_by(g_nlist[0]);
@@ -8346,7 +8602,7 @@ pass:
 			int32 p[20] = {2,0,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				decipher_string(slist[0], script);
+				decipher_string(slist[0], script, sizeof(slist[0]));
 				LogMsg("%s", slist[0]); //script text is not a format string
 			}
 
@@ -8629,7 +8885,7 @@ pass:
 			int32 p[20] = {2,0,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				decipher_string(slist[0], script);       
+				decipher_string(slist[0], script, sizeof(slist[0]));       
 				LogMsg("%s", slist[0]); //script text is not a format string
 				if (g_pDinkCDebugHook) g_pDinkCDebugHook(slist[0]);
 			}
@@ -8734,7 +8990,7 @@ pass:
 			if (get_parms(ev[1], script, h, p))
 			{
 
-				if (g_nlist[0] < 0 || g_nlist[0] > C_MAX_SPRITES_AT_ONCE)
+				if (g_nlist[0] < 0 || g_nlist[0] >= C_MAX_SPRITES_AT_ONCE)
 				{
 					LogMsg("sp_freeze ignored, sprite %d is no good", g_nlist[0]);
 					g_dglos.g_returnint = -1;
@@ -9215,7 +9471,7 @@ pass:
 			int32 p[20] = {1,1,1,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				for (int i = g_nlist[2]; i <= g_dglos.last_sprite_created; i++)
+				for (int i = rt_max(g_nlist[2], 1); i <= g_dglos.last_sprite_created; i++)
 				{
 					if (   (g_sprite[i].brain == g_nlist[0]) && (i != g_nlist[1]) ) if
 						(g_sprite[i].active == 1)
@@ -9573,6 +9829,11 @@ pass:
 					g_dglos.g_returnint = -1;
 					return 0;
 				}
+				if (g_nlist[1] != -1 && !SequenceIsValid(g_nlist[1]))
+				{
+					LogMsg("%s: %d is not a sequence, ignoring", ev[1], g_nlist[1]);
+					g_nlist[1] = -1; //-1 only reads the value
+				}
 				g_dglos.g_returnint = change_sprite(g_nlist[0], g_nlist[1], &g_sprite[g_nlist[0]].pseq);
 				ugly_return(0);
 			}
@@ -9590,6 +9851,11 @@ pass:
 				if (IsBadSpriteIndex(g_nlist[0], ev[1])) {
 					g_dglos.g_returnint = -1;
 					return 0;
+				}
+				if (g_nlist[1] < -1 || g_nlist[1] > C_MAX_SPRITE_FRAMES)
+				{
+					LogMsg("%s: %d is not a frame, ignoring", ev[1], g_nlist[1]);
+					g_nlist[1] = -1; //-1 only reads the value
 				}
 				g_dglos.g_returnint = change_sprite(g_nlist[0], g_nlist[1], &g_sprite[g_nlist[0]].pframe);
 				ugly_return(0);
@@ -9616,6 +9882,11 @@ pass:
 				}
 
 
+				if (g_nlist[1] != -1 && !SequenceIsValid(g_nlist[1]))
+				{
+					LogMsg("%s: %d is not a sequence, ignoring", ev[1], g_nlist[1]);
+					g_nlist[1] = -1; //-1 only reads the value
+				}
 				g_dglos.g_returnint = change_sprite(g_nlist[0], g_nlist[1], &g_sprite[g_nlist[0]].seq);
 				ugly_return(0);
 			}
@@ -9630,7 +9901,7 @@ pass:
 			if (get_parms(ev[1], script, h, p))
 			{
 				//Msg("Setting editor_type..");
-				g_dglos.g_returnint = change_edit_char(g_nlist[0], g_nlist[1], &g_dglos.g_playerInfo.spmap[*pmap].type[g_nlist[0]]);
+				g_dglos.g_returnint = change_edit_char(g_nlist[0], g_nlist[1], &g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].type[g_nlist[0]]);
 				ugly_return(0);
 			}
 			g_dglos.g_returnint =  -1;
@@ -9642,7 +9913,7 @@ pass:
 			int32 p[20] = {1,1,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				g_dglos.g_returnint = change_edit(g_nlist[0], g_nlist[1], &g_dglos.g_playerInfo.spmap[*pmap].seq[g_nlist[0]]);
+				g_dglos.g_returnint = change_edit(g_nlist[0], g_nlist[1], &g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].seq[g_nlist[0]]);
 				ugly_return(0);
 			}
 			g_dglos.g_returnint =  -1;
@@ -9655,7 +9926,7 @@ pass:
 			int32 p[20] = {1,1,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				g_dglos.g_returnint = change_edit_char(g_nlist[0], g_nlist[1], &g_dglos.g_playerInfo.spmap[*pmap].frame[g_nlist[0]]);
+				g_dglos.g_returnint = change_edit_char(g_nlist[0], g_nlist[1], &g_dglos.g_playerInfo.spmap[SafeMapIndex(*pmap)].frame[g_nlist[0]]);
 				ugly_return(0);
 			}
 			g_dglos.g_returnint =  -1;
@@ -9734,6 +10005,13 @@ pass:
 			int32 p[20] = {1,1,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
+
+				if (g_nlist[0] < 0 || g_nlist[0] >= 10)
+				{
+					LogMsg("set_button ignored, there is no button %d", g_nlist[0]);
+					g_dglos.g_returnint = -1;
+					ugly_return(0);
+				}
 
 				g_dglos.g_playerInfo.button[g_nlist[0]] = g_nlist[1];
 
@@ -10222,6 +10500,11 @@ pass:
 			int32 p[20] = {1,1,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
+				if (IsBadSpriteIndex(g_nlist[0], ev[1]))
+				{
+					g_dglos.g_returnint = -1;
+					ugly_return(0);
+				}
 				change_sprite_noreturn(g_nlist[0], g_nlist[1], &g_sprite[g_nlist[0]].mx);
 				ugly_return(0);
 			}
@@ -10468,7 +10751,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 					ugly_return(0);
 				}
 
-				if (compare(g_dglos.g_playerInfo.g_itemData[*pcur_weapon].name, slist[0]))
+				if (compare(g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].name, slist[0]))
 				{
 					g_dglos.g_returnint = 1;
 
@@ -10492,7 +10775,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 				}
 
 				//redink1 fix so compare_magic works!
-				if (compare(g_dglos.g_playerInfo.g_MagicData[*pcur_magic].name, slist[0]))
+				if (compare(g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].name, slist[0]))
 				{
 					g_dglos.g_returnint = 1;
 
@@ -10660,8 +10943,10 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 			int32 p[20] = {2,2,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				strcpy_safe(g_dglos.current_map,slist[0]);
-				strcpy_safe(g_dglos.current_dat,slist[1]);
+				strncpy(g_dglos.current_map,slist[0], sizeof(g_dglos.current_map)-1);
+				g_dglos.current_map[sizeof(g_dglos.current_map)-1] = 0;
+				strncpy(g_dglos.current_dat,slist[1], sizeof(g_dglos.current_dat)-1);
+				g_dglos.current_dat[sizeof(g_dglos.current_dat)-1] = 0;
 				load_info();
 			}
 
@@ -10692,11 +10977,19 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 				string fName = ToLowerCaseString(slist[0]);
 				int tileIndex = g_nlist[1];
 
+				if (tileIndex < 0 || tileIndex >= 42) //the size of g_playerInfo.tile
+				{
+					LogMsg("load_tile ignored, there is no tile screen %d", tileIndex);
+					strcpy_safe(pLineIn, h);  
+					ugly_return(0);
+				}
+
 				//force a reload of this tile screen (Dink loads all graphics "on demand")
 				SAFE_DELETE(g_tileScreens[tileIndex]); //logically
 				
 				//remember this change
-				strncpy(g_dglos.g_playerInfo.tile[tileIndex].file, fName.c_str(), 50); //this 50 is hardcoded in the player data
+				strncpy(g_dglos.g_playerInfo.tile[tileIndex].file, fName.c_str(), 49); //this 50 is hardcoded in the player data
+				g_dglos.g_playerInfo.tile[tileIndex].file[49] = 0;
 				
 				//don't force it right now?
 				//g_forceBuildBackgroundFromScratch = true;
@@ -10715,7 +11008,8 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 			int32 p[20] = {2,0,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				strcpy_safe(g_dglos.save_game_info,slist[0]);
+				strncpy(g_dglos.save_game_info,slist[0], sizeof(g_dglos.save_game_info)-1);
+				g_dglos.save_game_info[sizeof(g_dglos.save_game_info)-1] = 0;
 			}
 			strcpy_safe(pLineIn, h);  
 			ugly_return(0);
@@ -11387,11 +11681,12 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 				ugly_return(2);
 			} else
 			{
-				for (int i = 0; strlen(g_dglos.g_playerInfo.func[i].func) > 0 && i < 100; i++)
+				for (int i = 0; i < 100 && strlen(g_dglos.g_playerInfo.func[i].func) > 0; i++)
 				{
 					if (compare(g_dglos.g_playerInfo.func[i].func, ev[1]))
 					{
 						myscript = load_script(g_dglos.g_playerInfo.func[i].file, g_scriptInstance[script]->sprite, false);
+						if (myscript == 0) break; //its file is gone
 						g_scriptInstance[myscript]->arg1 = g_nlist[0];
 						g_scriptInstance[myscript]->arg2 = g_nlist[1];
 						g_scriptInstance[myscript]->arg3 = g_nlist[2];
@@ -11465,6 +11760,16 @@ void run_script (int script)
 		g_dglos.g_returnint = 0;
 	}
 	returnstring[0] = 0;
+
+	if (IsBadScriptIndex(script))
+	{
+		LogMsg("Error:  Tried to run script %d, there's no such number.", script);
+#ifdef C_STACK_HACK
+		SAFE_DELETE_ARRAY(line);
+#endif
+		return;
+	}
+
 	if (g_scriptInstance[script] != NULL)
 	{
 		if (g_script_debug_mode)
@@ -11483,7 +11788,7 @@ void run_script (int script)
 		LogMsg("Error:  Tried to run a script that doesn't exist in memory.  Nice work.");
 	}
 
-	while(read_next_line(script, line))
+	while(read_next_line(script, line, 512))
 	{
 
 	while(1)
@@ -11497,7 +11802,7 @@ void run_script (int script)
             if (result == 3)
 			{
 redo:
-				if (!read_next_line(script, line))
+				if (!read_next_line(script, line, 512))
 				{
 					//we've reached the end of the script
 #ifdef C_STACK_HACK
@@ -11539,7 +11844,7 @@ crappa:
 				if (strlen(line) < 2)
 				{
 redo2:
-					if (!read_next_line(script, line))
+					if (!read_next_line(script, line, 512))
 					{
 						//script is actually empty
 						break;
@@ -11593,7 +11898,7 @@ void process_callbacks(void)
 	{
 		if (g_scriptInstance[i] != NULL)
 		{
-			if (g_scriptInstance[i]->sprite > 0) if (g_scriptInstance[i]->sprite != 1000) if (g_sprite[g_scriptInstance[i]->sprite].active == false) 
+			if (g_scriptInstance[i]->sprite > 0) if (g_scriptInstance[i]->sprite < C_MAX_SPRITES_AT_ONCE) if (g_sprite[g_scriptInstance[i]->sprite].active == false) 
 			{
 				//kill this script, owner is dead
 				if (g_script_debug_mode)
@@ -14052,7 +14357,7 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
 	//DO MATH TO SEE IF THEY HAVE CROSSED THE SCREEN, IF SO LOAD NEW ONE
     if ((g_sprite[playerID].x) < g_gameAreaLeftOffset) 
     {
-        if ((g_MapInfo.loc[*pmap-1] > 0) && bNotScreenLocked)
+        if ((g_MapInfo.loc[SafeMapIndex(*pmap-1)] > 0) && bNotScreenLocked)
         {
             //move one map to the left
             if (bCheckWithoutMoving)
@@ -14063,8 +14368,8 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
             update_screen_time();
             StartScreenScrollTransition(4);
             *pmap -= 1; 
-            load_map(g_MapInfo.loc[*pmap]);
-            if (g_MapInfo.indoor[*pmap] == 0) g_dglos.g_playerInfo.last_map = *pmap;
+            load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
+            if (g_MapInfo.indoor[SafeMapIndex(*pmap)] == 0) g_dglos.g_playerInfo.last_map = *pmap;
 
             BuildScreenBackground();                                    
             g_sprite[playerID].x = 619;
@@ -14078,7 +14383,7 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
 
     if ((g_sprite[playerID].x) > 619) 
     {
-        if ((g_MapInfo.loc[*pmap+1] > 0)  && bNotScreenLocked)
+        if ((g_MapInfo.loc[SafeMapIndex(*pmap+1)] > 0)  && bNotScreenLocked)
         {
             //move one map to the right
             if (bCheckWithoutMoving)
@@ -14090,8 +14395,8 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
             update_screen_time();
             StartScreenScrollTransition(6);
             *pmap += 1; 
-            load_map(g_MapInfo.loc[*pmap]);
-            if (g_MapInfo.indoor[*pmap] == 0) g_dglos.g_playerInfo.last_map = *pmap;
+            load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
+            if (g_MapInfo.indoor[SafeMapIndex(*pmap)] == 0) g_dglos.g_playerInfo.last_map = *pmap;
 
             BuildScreenBackground();
             g_sprite[playerID].x =  g_gameAreaLeftOffset;
@@ -14105,7 +14410,7 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
 
     if (g_sprite[playerID].y < 0)
     {
-        if ((g_MapInfo.loc[*pmap-32] > 0)  && bNotScreenLocked)
+        if ((g_MapInfo.loc[SafeMapIndex(*pmap-32)] > 0)  && bNotScreenLocked)
         {
             //move one map up
             if (bCheckWithoutMoving)
@@ -14116,8 +14421,8 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
             update_screen_time();
             StartScreenScrollTransition(8);
             *pmap -= 32;    
-            load_map(g_MapInfo.loc[*pmap]);
-            if (g_MapInfo.indoor[*pmap] == 0) g_dglos.g_playerInfo.last_map = *pmap;
+            load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
+            if (g_MapInfo.indoor[SafeMapIndex(*pmap)] == 0) g_dglos.g_playerInfo.last_map = *pmap;
 
             g_sprite[playerID].x = g_sprite[playerID].lpx[0];
             BuildScreenBackground();
@@ -14132,7 +14437,7 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
 
     if ( (g_sprite[playerID].y > 399 ) )
     {
-        if ( (g_MapInfo.loc[*pmap+32] > 0)  && bNotScreenLocked)
+        if ( (g_MapInfo.loc[SafeMapIndex(*pmap+32)] > 0)  && bNotScreenLocked)
         {
             //move one map down
             if (bCheckWithoutMoving)
@@ -14143,8 +14448,8 @@ void did_player_cross_screen(bool bCheckWithoutMoving, int playerID)
             update_screen_time();
             StartScreenScrollTransition(2);
             *pmap += 32;    
-            load_map(g_MapInfo.loc[*pmap]);
-            if (g_MapInfo.indoor[*pmap] == 0) g_dglos.g_playerInfo.last_map = *pmap;
+            load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
+            if (g_MapInfo.indoor[SafeMapIndex(*pmap)] == 0) g_dglos.g_playerInfo.last_map = *pmap;
 
             BuildScreenBackground();
             g_sprite[playerID].y = 0;
@@ -16435,12 +16740,12 @@ void process_item( void )
     }
 
     //draw selection box around armed weapon
-    if (*pcur_weapon != 0) if (g_dglos.g_playerInfo.g_itemData[*pcur_weapon].active)
+    if (*pcur_weapon != 0) if (g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].active)
         draw_item(*pcur_weapon, false, 423, 4);
 
 
     //draw selection box around armed magic
-    if (*pcur_magic != 0) if (g_dglos.g_playerInfo.g_itemData[*pcur_magic].active)
+    if (*pcur_magic != 0) if (g_dglos.g_playerInfo.g_itemData[SafeMagicIndex(*pcur_magic)].active)
         draw_item(*pcur_magic, true, 423, 5);
 
 
@@ -16469,7 +16774,7 @@ void process_item( void )
 
         //if (sjoy.button[1]|| sjoy.button[4])
         {
-            if (g_dglos.g_playerInfo.g_itemData[g_dglos.g_playerInfo.curitem].active)
+            if (g_dglos.g_playerInfo.g_itemData[SafeItemIndex(g_dglos.g_playerInfo.curitem)].active)
             {
                 //arm weapon
                 SoundPlayEffect(18, 42050,0,0,0);        
@@ -16480,7 +16785,7 @@ void process_item( void )
                 }
                 //load weapons script
                 *pcur_weapon = g_dglos.g_playerInfo.curitem;
-                g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[*pcur_weapon].name, 1000, false);
+                g_dglos.weapon_script = load_script(g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)].name, 1000, false);
                 if (locate(g_dglos.weapon_script, "ARM")) run_script(g_dglos.weapon_script);
                 if (locate(g_dglos.weapon_script, "ARMMOVIE")) run_script(g_dglos.weapon_script);
 
@@ -16543,7 +16848,7 @@ void process_item( void )
 		//if (sjoy.button[1] || sjoy.button[4])
         {
 			
-            if (g_dglos.g_playerInfo.g_MagicData[g_dglos.g_playerInfo.curitem].active)
+            if (g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(g_dglos.g_playerInfo.curitem)].active)
             {
                 //arm magic
                 SoundPlayEffect(18, 42050,0,0,0);  
@@ -16554,7 +16859,7 @@ void process_item( void )
                 }
                 //load magics script
                 *pcur_magic = g_dglos.g_playerInfo.curitem;
-                g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[*pcur_magic].name, 1000, false);
+                g_dglos.magic_script = load_script(g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)].name, 1000, false);
                 if (locate(g_dglos.magic_script, "ARM")) run_script(g_dglos.magic_script);
                 if (locate(g_dglos.magic_script, "ARMMOVIE")) run_script(g_dglos.magic_script);
                 draw_status_all();
@@ -17457,7 +17762,7 @@ void updateFrame()
 	if (g_dglos.g_gameMode == 2)
 	{
 		g_dglos.g_gameMode = 3;
-		load_map(g_MapInfo.loc[*pmap]);
+		load_map(g_MapInfo.loc[SafeMapIndex(*pmap)]);
 		BuildScreenBackground();
 		g_dglos.g_guiLife = *plife;
 
@@ -18435,6 +18740,13 @@ bool LoadHeader(FILE *fp, string DMODPathOrBlank, float &loadedSaveStateVersionO
 	LoadFromFile(g_dglo.m_dmodGameDir, fp);
 	LoadFromFile(g_dglo.m_gameDir, fp);
 
+	if (g_dglo.m_gameDir != "dink/")
+	{
+		//the base game's folder is the only one there is: a state file doesn't get to name another
+		LogMsg("State file names the game folder %s, using dink/", g_dglo.m_gameDir.c_str());
+		g_dglo.m_gameDir = "dink/";
+	}
+
 	if (!DMODPathOrBlank.empty())
 	{
 		if (DMODPathOrBlank != "dink/")
@@ -18653,8 +18965,7 @@ bool LoadSpriteState(FILE *fp)
 			{
 				string st;
 				int32 value;
-				LoadFromFile(st, fp);
-				LoadFromFile(value, fp);
+				if (!LoadFromFile(st, fp) || !LoadFromFile(value, fp)) break; //the file ended
 				//insert it
 				(*g_customSpriteMap[i])[st] = value;
 			}
@@ -18664,23 +18975,289 @@ bool LoadSpriteState(FILE *fp)
 	return true; //success
 }
 
+//------------------------------------------------------------------------------------------------------------
+//Saved games and saved states hold whole structures as they were in memory, and a DMOD can come with its own.
+//After one is read, the text in it gets its ending 0 back and the numbers that index arrays are put in range,
+//before anything uses them.
+
+void SanitizePlayerInfo()
+{
+	player_info &info = g_dglos.g_playerInfo;
+
+	EndText(info.gameinfo);
+	EndText(info.mapdat);
+	EndText(info.dinkdat);
+	EndText(info.palette);
+
+	for (int i = 0; i < 9; i++) EndText(info.g_MagicData[i].name);
+	for (int i = 0; i < 17; i++) EndText(info.g_itemData[i].name);
+	for (int i = 0; i < 42; i++) EndText(info.tile[i].file);
+
+	for (int i = 0; i < 100; i++)
+	{
+		EndText(info.func[i].file);
+		EndText(info.func[i].func);
+	}
+
+	for (int i = 0; i < max_vars; i++) EndText(info.var[i].name);
+
+	if (info.curitem < 0 || info.curitem > C_DINK_MAX_ITEMS) info.curitem = 1;
+}
+
+void SanitizeLoadedState()
+{
+	SanitizePlayerInfo();
+
+	EndText(g_dglos.current_map);
+	EndText(g_dglos.current_dat);
+	EndText(g_dglos.save_game_info);
+	EndText(g_dglos.g_lastBitmapShown);
+	EndText(g_dglos.copy_bmp_to_screen);
+
+	if (g_dglos.last_sprite_created < 1 || g_dglos.last_sprite_created >= C_MAX_SPRITES_AT_ONCE)
+	{
+		g_dglos.last_sprite_created = C_MAX_SPRITES_AT_ONCE-1;
+	}
+
+	const int maxPicIndex = C_MAX_SPRITES_ADDRESSABLE - (C_MAX_SPRITE_FRAMES+2);
+	if (g_dglos.g_curPicIndex < 1) g_dglos.g_curPicIndex = 1;
+	if (g_dglos.g_curPicIndex > maxPicIndex) g_dglos.g_curPicIndex = maxPicIndex;
+
+	for (int i = 0; i < C_MAX_SEQUENCES; i++)
+	{
+		sequence &seq = g_dglos.g_seq[i];
+		EndText(seq.m_fileName);
+
+		if (seq.s < -1 || seq.s > maxPicIndex || seq.last > C_MAX_SPRITE_FRAMES || seq.m_spaceAllowed > C_MAX_SPRITE_FRAMES)
+		{
+			//not a sequence this game could have made, forget its pictures
+			seq.s = 0;
+			seq.last = 0;
+			seq.m_spaceAllowed = 0;
+			memset(seq.frame, 0, sizeof(seq.frame));
+			memset(seq.originalFrame, 0, sizeof(seq.originalFrame));
+			continue;
+		}
+
+		for (int f = 0; f < C_MAX_SPRITE_FRAMES; f++)
+		{
+			if (seq.frame[f] != -1 && !IsValidPicIndex(seq.frame[f])) seq.frame[f] = 0;
+			if (seq.originalFrame[f] != -1 && !IsValidPicIndex(seq.originalFrame[f])) seq.originalFrame[f] = 0;
+		}
+	}
+
+	talk_struct &talk = g_dglos.g_talkInfo;
+	talk.line[20][sizeof(talk.line[20])-1] = 0; //(a long choice runs on into the ones after it, so only the very end is certain)
+	EndText(talk.buffer);
+	if (talk.last < 0 || talk.last > 20) talk.last = 0;
+	if (talk.cur < 0 || talk.cur > 20) talk.cur = 0;
+	if (talk.cur_view < 0 || talk.cur_view > 20) talk.cur_view = 1;
+	if (talk.cur_view_end < 0 || talk.cur_view_end > 20) talk.cur_view_end = 0;
+	if (IsBadScriptIndex(talk.script)) talk.script = 0;
+
+	for (int i = 0; i < C_MAX_SCRIPT_CALLBACKS; i++)
+	{
+		call_back &callback = g_dglos.g_scriptCallback[i];
+		EndText(callback.name);
+		if (IsBadScriptIndex(callback.owner)) callback.active = false;
+	}
+
+	if (IsBadScriptIndex(g_dglos.weapon_script)) g_dglos.weapon_script = 0;
+	if (IsBadScriptIndex(g_dglos.magic_script)) g_dglos.magic_script = 0;
+	if (IsBadScriptIndex(g_dglos.cycle_script)) g_dglos.cycle_script = 0;
+
+	EndText(g_dglos.g_smallMap.script);
+	EndText(g_dglos.g_smallMap.random);
+	EndText(g_dglos.g_smallMap.load);
+
+	for (int i = 0; i < C_MAX_SPRITES_AT_ONCE; i++)
+	{
+		SpriteStruct &sprite = g_sprite[i];
+		EndText(sprite.text);
+
+		if (IsBadScriptIndex(sprite.script)) sprite.script = 0;
+		if (IsBadScriptIndex(sprite.move_script)) sprite.move_script = 0;
+		if (sprite.callback < 0 || sprite.callback >= C_MAX_SCRIPT_CALLBACKS) sprite.callback = 0;
+		if (sprite.owner != 1000 && (sprite.owner < 0 || sprite.owner >= C_MAX_SPRITES_AT_ONCE)) sprite.owner = 0;
+		if (sprite.sp_index < 0 || sprite.sp_index > 100) sprite.sp_index = 0;
+
+		if (!SequenceIsValid(sprite.seq)) sprite.seq = 0;
+		if (!SequenceIsValid(sprite.pseq)) sprite.pseq = 0;
+		if (!SequenceIsValid(sprite.seq_orig)) sprite.seq_orig = 0;
+		if (sprite.frame < 0 || sprite.frame > C_MAX_SPRITE_FRAMES) sprite.frame = 0;
+		if (sprite.pframe < 0 || sprite.pframe > C_MAX_SPRITE_FRAMES) sprite.pframe = 0;
+
+		//a base is a sequence number that a direction (1 to 9) gets added to.  -1 means there isn't one.
+		int32 *pBases[] = { &sprite.base_walk, &sprite.base_idle, &sprite.base_attack, &sprite.base_hit, &sprite.base_die };
+		for (int b = 0; b < 5; b++)
+		{
+			if (*pBases[b] < -1 || *pBases[b] >= C_MAX_SEQUENCES-10) *pBases[b] = -1;
+		}
+	}
+
+	for (int i = 0; i < C_MAX_SCRIPTS; i++)
+	{
+		if (!g_scriptInstance[i]) continue;
+
+		const int sprite = g_scriptInstance[i]->sprite;
+		if (sprite != 1000 && (sprite < 0 || sprite >= C_MAX_SPRITES_AT_ONCE)) g_scriptInstance[i]->sprite = 0;
+	}
+}
+
+//For the autotest: runs the pass above on the game as it is right now and says how many bytes it changed.  A
+//game that is running is a valid one, so anything but 0 means the pass would also change a good state file.
+int CountBytesSanitizeLoadedStateChanges()
+{
+	const size_t globalsSize = sizeof(DinkGlobalsStatic);
+	const size_t spritesSize = sizeof(SpriteStruct) * C_MAX_SPRITES_AT_ONCE;
+	uint8 *pBefore = new uint8[globalsSize + spritesSize];
+	memcpy(pBefore, &g_dglos, globalsSize);
+	memcpy(pBefore + globalsSize, &g_sprite[0], spritesSize);
+	int scriptSprites[C_MAX_SCRIPTS];
+	for (int i = 0; i < C_MAX_SCRIPTS; i++) scriptSprites[i] = g_scriptInstance[i] ? g_scriptInstance[i]->sprite : 0;
+
+	SanitizeLoadedState();
+
+	int changed = 0;
+	const uint8 *pGlobals = (const uint8*)&g_dglos;
+	const uint8 *pSprites = (const uint8*)&g_sprite[0];
+	for (size_t i = 0; i < globalsSize; i++) if (pBefore[i] != pGlobals[i]) changed++;
+	for (size_t i = 0; i < spritesSize; i++) if (pBefore[globalsSize + i] != pSprites[i]) changed++;
+	for (int i = 0; i < C_MAX_SCRIPTS; i++)
+	{
+		if (g_scriptInstance[i] && g_scriptInstance[i]->sprite != scriptSprites[i]) changed++;
+	}
+	delete [] pBefore;
+	return changed;
+}
+
+//For the autotest: writes a state file from the running game with numbers and text in it that no game would
+//write, and leaves the running game as it was.  Loading that file has to give a game the pass above finds
+//nothing left to fix in.
+bool SaveStateWithBadValues(string const &path)
+{
+	const size_t globalsSize = sizeof(DinkGlobalsStatic);
+	const size_t spritesSize = sizeof(SpriteStruct) * C_MAX_SPRITES_AT_ONCE;
+	uint8 *pBefore = new uint8[globalsSize + spritesSize];
+	memcpy(pBefore, &g_dglos, globalsSize);
+	memcpy(pBefore + globalsSize, &g_sprite[0], spritesSize);
+	int scriptSprites[C_MAX_SCRIPTS];
+	for (int i = 0; i < C_MAX_SCRIPTS; i++) scriptSprites[i] = g_scriptInstance[i] ? g_scriptInstance[i]->sprite : 0;
+
+	const int32 C_BIG = 2000000000;
+
+	g_dglos.last_sprite_created = C_BIG;
+	g_dglos.g_curPicIndex = -7;
+	g_dglos.weapon_script = -5;
+	g_dglos.magic_script = 99999;
+	g_dglos.cycle_script = C_BIG;
+	g_dglos.g_playerInfo.curitem = C_BIG;
+	memset(g_dglos.save_game_info, 'A', sizeof(g_dglos.save_game_info));
+	memset(g_dglos.g_playerInfo.gameinfo, 'A', sizeof(g_dglos.g_playerInfo.gameinfo));
+	memset(g_dglos.g_playerInfo.var[3].name, 'A', sizeof(g_dglos.g_playerInfo.var[3].name));
+	memset(g_dglos.g_playerInfo.g_itemData[2].name, 'A', sizeof(g_dglos.g_playerInfo.g_itemData[2].name));
+	memset(g_dglos.g_smallMap.script, 'A', sizeof(g_dglos.g_smallMap.script));
+	memset(g_dglos.g_smallMap.random, 'A', sizeof(g_dglos.g_smallMap.random));
+	memset(g_dglos.g_smallMap.load, 'A', sizeof(g_dglos.g_smallMap.load));
+
+	g_dglos.g_seq[5].s = 32000;
+	g_dglos.g_seq[6].frame[3] = 31000;
+	g_dglos.g_seq[6].originalFrame[4] = -31000;
+	g_dglos.g_seq[7].last = 250;
+	g_dglos.g_seq[8].m_spaceAllowed = 250;
+	memset(g_dglos.g_seq[9].m_fileName, 'A', sizeof(g_dglos.g_seq[9].m_fileName));
+
+	talk_struct &talk = g_dglos.g_talkInfo;
+	memset(talk.line, 'A', sizeof(talk.line));
+	memset(talk.buffer, 'A', sizeof(talk.buffer));
+	talk.last = 5000;
+	talk.cur = -3;
+	talk.cur_view = C_BIG;
+	talk.cur_view_end = -C_BIG;
+	talk.script = 100000;
+
+	g_dglos.g_scriptCallback[2].owner = 70000;
+	g_dglos.g_scriptCallback[2].active = true;
+	memset(g_dglos.g_scriptCallback[2].name, 'A', sizeof(g_dglos.g_scriptCallback[2].name));
+
+	const int spritesToBreak[] = { 1, 2, C_MAX_SPRITES_AT_ONCE-1 };
+	for (int i = 0; i < 3; i++)
+	{
+		SpriteStruct &sprite = g_sprite[spritesToBreak[i]];
+		memset(sprite.text, 'A', sizeof(sprite.text));
+		sprite.script = C_BIG;
+		sprite.move_script = -4;
+		sprite.callback = 70000;
+		sprite.owner = -C_BIG;
+		sprite.sp_index = 30000;
+		sprite.seq = C_BIG;
+		sprite.pseq = -9;
+		sprite.seq_orig = 2000;
+		sprite.frame = 101;
+		sprite.pframe = -C_BIG;
+		sprite.base_walk = C_BIG;
+		sprite.base_idle = 1995;
+		sprite.base_attack = -2;
+		sprite.base_hit = 100000;
+		sprite.base_die = -C_BIG;
+	}
+
+	for (int i = 0; i < C_MAX_SCRIPTS; i++)
+	{
+		if (g_scriptInstance[i]) g_scriptInstance[i]->sprite = (i & 1) ? C_BIG : -C_BIG;
+	}
+
+	const bool bOK = SaveState(path, false);
+
+	memcpy(&g_dglos, pBefore, globalsSize);
+	memcpy(&g_sprite[0], pBefore + globalsSize, spritesSize);
+	for (int i = 0; i < C_MAX_SCRIPTS; i++)
+	{
+		if (g_scriptInstance[i]) g_scriptInstance[i]->sprite = scriptSprites[i];
+	}
+	delete [] pBefore;
+	return bOK;
+}
+
 bool LoadScriptState(FILE *fp)
 {
+	const long fileStart = ftell(fp);
+	fseek(fp, 0, SEEK_END);
+	const long fileEnd = ftell(fp);
+	fseek(fp, fileStart, SEEK_SET);
 
 	while (1)
 	{
 		int32 scriptID;
-		LoadFromFile(scriptID, fp);
+		if (!LoadFromFile(scriptID, fp)) return false;
 		if (scriptID == 0) break; //all done
 
+		//the slot number and the script's length are whatever the file says, so both are checked
+		if (scriptID < 0 || scriptID >= C_MAX_SCRIPTS)
+		{
+			LogMsg("Saved state has a script in slot %d, there is no such slot", scriptID);
+			return false;
+		}
+
+		refinfo info;
+		if (fread(&info, 1, sizeof(refinfo), fp) != sizeof(refinfo)) return false;
+
+		if (info.end < 0 || info.end > fileEnd - ftell(fp))
+		{
+			LogMsg("Saved state has a script of %d bytes, the file doesn't hold that", info.end);
+			return false;
+		}
+
+		if (info.current < 0 || info.current > info.end) info.current = info.end;
+		((char*)&info)[offsetof(refinfo, current)-1] = 0; //the end of its name, see SetScriptName
+
 		//load this script data
-		assert(!g_scriptInstance[scriptID]);
+		kill_script(scriptID); //nothing should be here, but the file could list a slot twice
 		g_scriptInstance[scriptID] = (refinfo*) malloc(sizeof(refinfo));
-		fread(g_scriptInstance[scriptID], 1, sizeof(refinfo), fp);
-		assert(!g_scriptBuffer[scriptID]);
-		g_scriptBuffer[scriptID] = new char[g_scriptInstance[scriptID]->end+1];
-		g_scriptBuffer[scriptID][g_scriptInstance[scriptID]->end] = 0;
-		fread(g_scriptBuffer[scriptID], 1,g_scriptInstance[scriptID]->end, fp);
+		memcpy(g_scriptInstance[scriptID], &info, sizeof(refinfo));
+		g_scriptBuffer[scriptID] = (char*) malloc(info.end+1); //malloc, as kill_script frees it
+		g_scriptBuffer[scriptID][info.end] = 0;
+		if (fread(g_scriptBuffer[scriptID], 1, info.end, fp) != (size_t)info.end) return false;
 	}
 
 	return true;
@@ -18847,7 +19424,25 @@ bool LoadState(string const &path, bool bLoadPathsOnly)
 		//let's load the first two chunks of our g_dglos manually, as the sizes may have changed
 		fread(&g_dglos.g_seq, 1, sizeof(sequence) * sequencesToLoad, fp);
 		fread(&g_dglos.g_picInfo, 1, sizeof(pic_info) * spritesToLoad, fp);
-		fread(&g_dglos.g_bShowingBitmap, 1, dinkGloStaticSize- offsetToRestOfData, fp);
+
+		//what's left of the structure, as long as the file says.  It can be shorter than ours (an older version),
+		//never longer, and can't be less than nothing.
+		const int restOfDataSize = dinkGloStaticSize - offsetToRestOfData;
+		const int restOfDataRoom = (int)(sizeof(DinkGlobalsStatic) - ((char*)&g_dglos.g_bShowingBitmap - (char*)&g_dglos));
+
+		if (restOfDataSize < 0 || restOfDataSize > restOfDataRoom)
+		{
+			LogMsg("Saved state doesn't fit this version of the game (%d bytes of game data, expected up to %d)", restOfDataSize, restOfDataRoom);
+			fclose(fp);
+			memset(&g_dglos, 0, sizeof(DinkGlobalsStatic));
+			return false;
+		}
+
+		fread(&g_dglos.g_bShowingBitmap, 1, restOfDataSize, fp);
+
+		//load_info and load_hard below open these two by name
+		EndText(g_dglos.current_map);
+		EndText(g_dglos.current_dat);
 		
 		//kill the bad pointers to the graphics
 		for (int i=0; i < C_MAX_SPRITES_ADDRESSABLE; i++)
@@ -18871,6 +19466,8 @@ bool LoadState(string const &path, bool bLoadPathsOnly)
 	}
 	
 	fclose(fp);
+
+	SanitizeLoadedState();
 	if (!attach())
 	{
 		return false;
@@ -18949,7 +19546,7 @@ void DinkModGold(int mod)
 Surface* DinkGetMagicIconImage()
 {
 	if (*pcur_magic == 0) return NULL;
-	item_struct *pItem = &g_dglos.g_playerInfo.g_MagicData[*pcur_magic];
+	item_struct *pItem = &g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)];
 	int picID = g_dglos.g_seq[pItem->seq].frame[pItem->frame];
 	if (picID == 0) return NULL;
 	check_pic_status(picID);
@@ -18961,7 +19558,7 @@ Surface* DinkGetMagicIconImage()
 Surface* DinkGetWeaponIconImage()
 {
 	if (*pcur_weapon == 0) return NULL;
-	item_struct *pItem = &g_dglos.g_playerInfo.g_itemData[*pcur_weapon];
+	item_struct *pItem = &g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)];
 	int picID = g_dglos.g_seq[pItem->seq].frame[pItem->frame];
 	if (picID == 0) return NULL;
 

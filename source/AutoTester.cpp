@@ -16,6 +16,9 @@
 #include "AutoTesterDinkC.h"
 #include "Entity/EntityUtils.h"
 #include "Renderer/SoftSurface.h"
+#include "util/RTFileFormat.h"
+#include "dink/misc_util.h"
+#include "dink/FFReader.h"
 #include <cstdio>
 #include <cstring>
 #ifdef PLATFORM_HTML5
@@ -65,7 +68,11 @@ const char *TEST_DINKC = "DINKC_SCRIPTS";
 const char *TEST_CLEANUP = "CLEANUP";
 const char *TEST_BMP = "BMP_DECODE";
 const char *TEST_PACKED = "PACKED_DECODE";
-const int TOTAL_HEADLINE_TESTS = 8;
+const char *TEST_IMAGES = "IMAGE_FILES";
+const char *TEST_SCRIPT_TEXT = "SCRIPT_TEXT";
+const char *TEST_DIRFF = "DIR_FF";
+const char *TEST_STATE = "STATE_ROUNDTRIP";
+const int TOTAL_HEADLINE_TESTS = 12;
 
 const char *DINKC_LINE_PREFIX = "DINKC_TEST: ";
 
@@ -603,6 +610,368 @@ static bool FileStartsWith(const string &fileName, const char *pText)
 	return got == len && data == pText;
 }
 
+//------------------------------------------------------------------------------------------------------------
+//Files a DMOD ships, with contents that don't hold what they say they do.  Each loader gets exactly the bytes
+//of the file and has to either load it or turn it down; reading or writing past either end is the bug these
+//guard against.  (proton's tests/image_safety.cpp and tests/dmod_files.cpp go further, with guard pages.)
+
+static vector<uint8> MakeImageTestBMP(int width, int height, int bitCount, uint32 compression, uint32 colorsUsed,
+	int paletteEntries, const vector<uint8> &pixels)
+{
+	const int pixelOffset = 54 + paletteEntries * 4;
+	vector<uint8> v(pixelOffset, 0);
+	v[0] = 'B'; v[1] = 'M';
+	PutLE32(v, 10, (uint32)pixelOffset);
+	PutLE32(v, 14, 40);
+	PutLE32(v, 18, (uint32)width);
+	PutLE32(v, 22, (uint32)height);
+	PutLE16(v, 26, 1);
+	PutLE16(v, 28, uint16(bitCount));
+	PutLE32(v, 30, compression);
+	PutLE32(v, 46, colorsUsed);
+	for (int i = 0; i < paletteEntries; i++) PutLE32(v, 54 + i * 4, 0x00010101u * uint32(i & 255));
+	v.insert(v.end(), pixels.begin(), pixels.end());
+	PutLE32(v, 2, (uint32)v.size());
+	return v;
+}
+
+static vector<uint8> MakeImageTestRTTEX(int width, int height, int dataSize, int bytesInFile)
+{
+	rttex_header header;
+	memset(&header, 0, sizeof(header));
+	memcpy(header.rtFileHeader.fileTypeID, C_RTFILE_TEXTURE_HEADER, 6);
+	header.width = header.originalWidth = width;
+	header.height = header.originalHeight = height;
+	header.format = 0x1401; //GL_UNSIGNED_BYTE
+	header.bUsesAlpha = 1;
+	header.mipmapCount = 1;
+
+	rttex_mip_header mip;
+	memset(&mip, 0, sizeof(mip));
+	mip.width = width;
+	mip.height = height;
+	mip.dataSize = dataSize;
+
+	vector<uint8> v(sizeof(header) + sizeof(mip) + bytesInFile, 0x55);
+	memcpy(&v[0], &header, sizeof(header));
+	memcpy(&v[sizeof(header)], &mip, sizeof(mip));
+	return v;
+}
+
+static bool CheckImageFiles(string &detail)
+{
+	struct ImageTestCase
+	{
+		string name;
+		vector<uint8> file;
+		bool bShouldLoad;
+	};
+	vector<ImageTestCase> cases;
+
+	#define ADD_IMAGE_CASE(caseName, fileData, shouldLoad) { ImageTestCase tc; tc.name = caseName; tc.file = fileData; tc.bShouldLoad = shouldLoad; cases.push_back(tc); }
+
+	{
+		//the color count is not the size of the palette
+		const uint8 pixels[] = { 1,2,0,0, 3,4,0,0 };
+		ADD_IMAGE_CASE("bmp_palette_count", MakeImageTestBMP(2, 2, 8, 0, 100000, 256, vector<uint8>(pixels, pixels + 8)), true);
+
+		//rows missing at the end: a few old DMODs have such files and they have always loaded
+		ADD_IMAGE_CASE("bmp8_cut_short", MakeImageTestBMP(64, 64, 8, 0, 0, 256, vector<uint8>(10, 0x33)), true);
+		ADD_IMAGE_CASE("bmp24_cut_short", MakeImageTestBMP(64, 64, 24, 0, 0, 0, vector<uint8>(10, 0x33)), true);
+		ADD_IMAGE_CASE("bmp32_cut_short_topdown", MakeImageTestBMP(64, -64, 32, 0, 0, 0, vector<uint8>(10, 0x33)), true);
+
+		ADD_IMAGE_CASE("bmp_no_pixels", MakeImageTestBMP(64, 64, 24, 0, 0, 0, vector<uint8>()), false);
+		ADD_IMAGE_CASE("bmp_huge", MakeImageTestBMP(0x40000001, 4, 24, 0, 0, 0, vector<uint8>(64, 0)), false);
+		ADD_IMAGE_CASE("bmp_negative_width", MakeImageTestBMP(-8, 8, 24, 0, 0, 0, vector<uint8>(64, 0)), false);
+
+		vector<uint8> header = MakeImageTestBMP(2, 2, 24, 0, 0, 0, vector<uint8>(16, 0));
+		header.resize(20);
+		ADD_IMAGE_CASE("bmp_header_cut", header, false);
+
+		//compressed data that goes on past the picture: more rows, longer runs, and no end marker
+		vector<uint8> rle;
+		for (int i = 0; i < 300; i++) { rle.push_back(0); rle.push_back(0); } //300 "next row" codes for a 2 row image
+		for (int i = 0; i < 40; i++) { rle.push_back(255); rle.push_back(7); } //runs of 255 pixels
+		rle.push_back(0); rle.push_back(200); //"200 pixels follow", and they don't
+		for (int i = 0; i < 9; i++) rle.push_back(5);
+		ADD_IMAGE_CASE("bmp_rle_past_the_picture", MakeImageTestBMP(2, 2, 8, 1, 0, 256, rle), true);
+
+		ADD_IMAGE_CASE("rttex_data_past_the_file", MakeImageTestRTTEX(4, 4, 0x100000, 64), false);
+		ADD_IMAGE_CASE("rttex_data_bigger_than_image", MakeImageTestRTTEX(4, 4, 4096, 4096), true);
+		ADD_IMAGE_CASE("rttex_negative_data", MakeImageTestRTTEX(4, 4, -1, 64), false);
+		ADD_IMAGE_CASE("rttex_huge", MakeImageTestRTTEX(65536, 65536, 64, 64), false);
+
+#ifdef RT_JPG_SUPPORT
+		const uint8 jpg[] = { 0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xFF, 'J', 'F', 'I', 'F', 0, 1, 1 }; //a marker longer than the file
+		ADD_IMAGE_CASE("jpg_marker_past_the_file", vector<uint8>(jpg, jpg + sizeof(jpg)), false);
+#endif
+
+#ifdef RT_PNG_SUPPORT
+		const uint8 png[] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 16 }; //stops inside its header
+		ADD_IMAGE_CASE("png_cut_short", vector<uint8>(png, png + sizeof(png)), false);
+#endif
+	}
+
+	#undef ADD_IMAGE_CASE
+
+	int loads = 0;
+	for (size_t i = 0; i < cases.size(); i++)
+	{
+		for (int checker = 0; checker < 2; checker++)
+		{
+			//a heap block of exactly the file's size, so tools that watch the heap see a read past it
+			uint8 *pFile = new uint8[cases[i].file.size()];
+			memcpy(pFile, &cases[i].file[0], cases[i].file.size());
+
+			SoftSurface s;
+			const bool bLoaded = s.LoadFileFromMemory(pFile, SoftSurface::COLOR_KEY_NONE, (int)cases[i].file.size(), false, checker == 1)
+				&& s.GetPixelData() != NULL;
+			delete [] pFile;
+			loads++;
+
+			if (bLoaded != cases[i].bShouldLoad)
+			{
+				detail = cases[i].name + (checker ? " (checkerboard loader)" : " (plain loader)")
+					+ (bLoaded ? ": loaded, should have been refused" : ": refused, should have loaded");
+				return false;
+			}
+
+			if (bLoaded && cases[i].name.find("cut_short") != string::npos && (s.GetWidth() != 64 || s.GetHeight() != 64))
+			{
+				detail = cases[i].name + ": loaded at the wrong size";
+				return false;
+			}
+		}
+	}
+
+	detail = toString(loads) + " loads of " + toString((int)cases.size()) + " files";
+	return true;
+}
+
+//Script text: the .d decoder and the two helpers every line of a script and of dink.ini goes through.
+//Each writes into a buffer that is followed by guard bytes, which have to be untouched afterwards.
+static bool CheckScriptText(string &detail)
+{
+	struct Guarded
+	{
+		vector<char> mem;
+		int size;
+		Guarded(int bufferSize) : mem(bufferSize + 64, 0x5A), size(bufferSize) { mem[0] = 0; }
+		char * Get() { return &mem[0]; }
+		bool Intact() const { for (size_t i = size; i < mem.size(); i++) if (mem[i] != 0x5A) return false; return true; }
+	};
+
+	//a .d file: byte 0x80 stands for the pair ('h', 'i')
+	{
+		uint8 packed[] = { 0x81, 'h', 'i', 0x80, ' ', 0x80, '\r', 0 };
+		Guarded out(64);
+		dink_decompress(packed, (int)sizeof(packed), out.Get(), out.size);
+		if (strcmp(out.Get(), "hi hi\n") != 0) { detail = "plain .d file decoded as \"" + string(out.Get()) + "\""; return false; }
+	}
+
+	//a pair that holds itself never stops producing text
+	{
+		uint8 packed[] = { 0x81, 'A', 0x80, 0x80, 0 };
+		Guarded out(100);
+		dink_decompress(packed, (int)sizeof(packed), out.Get(), out.size);
+		if (!out.Intact() || strlen(out.Get()) != 99) { detail = "endless .d file wasn't stopped at the buffer's end"; return false; }
+	}
+
+	//pairs of pairs, as deep as they go: the decoder's stack must not overflow
+	{
+		vector<uint8> packed;
+		packed.push_back(0xFF); //127 pairs
+		for (int i = 0; i < 127; i++) { packed.push_back(uint8(0x80 + (i + 1) % 127)); packed.push_back(uint8(0x80 + (i + 1) % 127)); }
+		packed.push_back(0x80);
+		packed.push_back(0);
+		Guarded out(5000);
+		dink_decompress(&packed[0], (int)packed.size(), out.Get(), out.size);
+		if (!out.Intact()) { detail = "deep .d file wrote past the buffer"; return false; }
+	}
+
+	//a file that ends inside its pair table, and one that never has an ending 0
+	{
+		uint8 cut[] = { 0xFF, 'a', 'b', 'c' };
+		Guarded out(64);
+		dink_decompress(cut, (int)sizeof(cut), out.Get(), out.size);
+		if (!out.Intact()) { detail = ".d file cut in its table wrote past the buffer"; return false; }
+
+		vector<uint8> plain(500, 'x');
+		Guarded out2(100);
+		decompress_nocomp(&plain[0], (int)plain.size(), out2.Get(), out2.size);
+		if (!out2.Intact() || strlen(out2.Get()) != 99) { detail = "long .c file wasn't cut to the buffer"; return false; }
+	}
+
+	//splitting a line into words
+	{
+		Guarded word(100);
+		separate_string("say_stop(\"Hello there\", 1);", 1, '(', word.Get(), word.size);
+		if (strcmp(word.Get(), "say_stop") != 0) { detail = "separate_string gave \"" + string(word.Get()) + "\""; return false; }
+
+		separate_string("load_sequence_now graphics\\dink\\walk\\ds-w1- 71 43 38 72 -14 -9 14 9", 3, ' ', word.Get(), word.size);
+		if (strcmp(word.Get(), "71") != 0) { detail = "separate_string word 3 is \"" + string(word.Get()) + "\""; return false; }
+
+		const string longWord(700, 'w');
+		separate_string(("a b " + longWord + " d").c_str(), 3, ' ', word.Get(), word.size);
+		if (!word.Intact() || strlen(word.Get()) != 99) { detail = "a 700 character word wasn't cut to the buffer"; return false; }
+	}
+
+	//putting values into text
+	{
+		Guarded line(40);
+		strcpy(line.Get(), "Gold: &gold and &GOLD");
+		replace("&gold", "12345", line.Get(), line.size);
+		if (strcmp(line.Get(), "Gold: 12345 and 12345") != 0) { detail = "replace gave \"" + string(line.Get()) + "\""; return false; }
+
+		strcpy(line.Get(), "&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a&a");
+		replace("&a", "1234567890", line.Get(), line.size);
+		if (!line.Intact() || strlen(line.Get()) >= 40) { detail = "replace made the text longer than its buffer"; return false; }
+
+		//a value that holds the name it replaces: it has to stop
+		strcpy(line.Get(), "x &a x");
+		replace("&a", "&a", line.Get(), line.size);
+		replace("&a", "<&a>", line.Get(), line.size);
+		if (!line.Intact()) { detail = "replace with its own name wrote past the buffer"; return false; }
+
+		const string longLine(600, 'q');
+		Guarded big(700);
+		strcpy(big.Get(), (longLine + "\n").c_str());
+		replace("\n", "", big.Get(), big.size);
+		if (strlen(big.Get()) != 600) { detail = "replace on a 600 character line"; return false; }
+	}
+
+	detail = "decoder, separate_string, replace";
+	return true;
+}
+
+//dir.ff, the sprite pack format: an index of names and offsets in front of the files.  Each of these has an
+//index that doesn't match the file; the reader has to give nothing back for the entries that can't be right.
+static bool CheckDirFF(string &detail)
+{
+	const string caseDir = s_outDir + "dirff/";
+	CreateDirectoryRecursively(GetSavePath(), "autotest/dirff");
+
+	struct FFTestEntry { int offset; const char *pName; };
+
+	struct FFTestCase
+	{
+		const char *pCaseName;
+		int count;              //what the file says, -1000 = the real count
+		FFTestEntry entries[4]; //offset -1 = where the data really is, -2 = the real end of the file
+		int entryCount;
+		bool bNoNameEnd;        //the first name has no ending 0
+		bool bShouldLoad;
+	};
+
+	const FFTestCase cases[] =
+	{
+		{ "good", -1000, { { -1, "a.bmp" }, { -2, "" } }, 2, false, true },
+		{ "count_huge", 0x7fffffff, { { -1, "a.bmp" }, { -2, "" } }, 2, false, true },
+		{ "count_negative", -5, { { -1, "a.bmp" }, { -2, "" } }, 2, false, true },
+		{ "end_before_start", -1000, { { -1, "a.bmp" }, { 3, "" } }, 2, false, false },
+		{ "end_past_the_file", -1000, { { -1, "a.bmp" }, { 0x7ffffff0, "" } }, 2, false, false },
+		{ "start_negative", -1000, { { -50, "a.bmp" }, { -2, "" } }, 2, false, false },
+		{ "no_end_entry", -1000, { { -1, "a.bmp" } }, 1, false, false },
+		{ "name_without_end", -1000, { { -1, "a.bmpXXXXXXXX" }, { -2, "" } }, 2, true, false },
+	};
+
+	const char *pPayload = "these are the bytes of a.bmp";
+	const int payloadSize = (int)strlen(pPayload);
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		const FFTestCase &tc = cases[i];
+		const int dataStart = 4 + tc.entryCount * 17;
+
+		vector<uint8> file(dataStart, 0);
+		PutLE32(file, 0, tc.count == -1000 ? (uint32)tc.entryCount : (uint32)tc.count);
+		for (int e = 0; e < tc.entryCount; e++)
+		{
+			int offset = tc.entries[e].offset;
+			if (offset == -1) offset = dataStart;
+			if (offset == -2) offset = dataStart + payloadSize;
+			PutLE32(file, 4 + e * 17, (uint32)offset);
+			strncpy((char*)&file[8 + e * 17], tc.entries[e].pName, 13);
+		}
+		file.insert(file.end(), pPayload, pPayload + payloadSize);
+
+		FILE *fp = fopen((caseDir + "dir.ff").c_str(), "wb");
+		if (!fp) { detail = "can't write " + caseDir + "dir.ff"; return false; }
+		fwrite(&file[0], 1, file.size(), fp);
+		fclose(fp);
+
+		{
+			FFReader reader;
+			reader.Init("", caseDir, "", false);
+			int size = 0;
+			uint8 *pData = reader.LoadFileIntoMemory("a.bmp", &size, "a.bmp");
+			const bool bLoaded = pData != NULL;
+			const bool bRight = bLoaded && size == payloadSize && memcmp(pData, pPayload, payloadSize) == 0;
+			SAFE_DELETE_ARRAY(pData);
+
+			if (bLoaded != tc.bShouldLoad || (bLoaded && !bRight))
+			{
+				detail = string(tc.pCaseName) + (bLoaded ? (bRight ? ": loaded, should have been refused" : ": loaded the wrong bytes") : ": refused, should have loaded");
+				return false;
+			}
+		} //the reader closes its file here, before the file is removed
+
+		RemoveFile(caseDir + "dir.ff", false);
+	}
+
+	detail = toString((int)(sizeof(cases) / sizeof(cases[0]))) + " index files";
+	return true;
+}
+
+//A state file (what quick save, auto save and "Continue" use) can come with a DMOD, so loading one checks and
+//tidies what it read.  This is the guard against that changing a game that was fine: the tidying must leave the
+//running game exactly as it is, and the game must load a state it just wrote with the player's data (variables,
+//items, stats) byte for byte what it was.  The rest of a state isn't compared: a load renumbers the pictures.
+//Then the other direction: a state file with numbers and text no game would write has to load into a game the
+//tidying finds nothing left to fix in.  The good state goes back in afterwards.
+static bool CheckStateRoundTrip(string &detail)
+{
+	const string fileName = s_outDir + "autotest_state.dat";
+	const string badFileName = s_outDir + "autotest_state_bad.dat";
+	RemoveFile(fileName, false);
+	RemoveFile(badFileName, false);
+
+	const int changedBytes = CountBytesSanitizeLoadedStateChanges();
+
+	vector<uint8> playerBefore(sizeof(g_dglos.g_playerInfo));
+	memcpy(&playerBefore[0], &g_dglos.g_playerInfo, playerBefore.size());
+
+	bool bOK = false;
+
+	if (changedBytes != 0) detail = "checking a running game's state changed " + toString(changedBytes) + " bytes of it";
+	else if (!SaveState(fileName, false)) detail = "couldn't save the state";
+	else if (!LoadState(fileName, true)) detail = "the game turned down the header of its own state file";
+	else if (!LoadState(fileName, false)) detail = "the game turned down its own state file";
+	else if (memcmp(&playerBefore[0], &g_dglos.g_playerInfo, playerBefore.size()) != 0) detail = "the player's data changed in a save and load";
+	else if (!SaveState(fileName, false)) detail = "couldn't save the state again after loading it";
+	else if (!SaveStateWithBadValues(badFileName)) detail = "couldn't write the state with bad values";
+	else if (CountBytesSanitizeLoadedStateChanges() != 0) detail = "writing the state with bad values changed the running game";
+	else
+	{
+		LoadState(badFileName, false); //it may be turned down or loaded, either is fine
+		const int leftToFix = CountBytesSanitizeLoadedStateChanges();
+		const bool bGoodOneLoaded = LoadState(fileName, false);
+
+		if (leftToFix != 0) detail = "a state with bad values loaded with " + toString(leftToFix) + " bytes of it still wrong";
+		else if (!bGoodOneLoaded) detail = "the good state didn't load after the one with bad values";
+		else if (memcmp(&playerBefore[0], &g_dglos.g_playerInfo, playerBefore.size()) != 0) detail = "the player's data changed after loading the good state again";
+		else
+		{
+			detail = toString(GetFileSizeBytes(fileName)) + " byte state saved and loaded, one with bad values loaded clean";
+			bOK = true;
+		}
+	}
+
+	RemoveFile(fileName, false);
+	RemoveFile(badFileName, false);
+	return bOK;
+}
+
 //writes the throwaway DMOD (dmod.diz + story/start.c) the DinkC test plays
 static bool WriteDinkCTestDMOD(string &errorOut)
 {
@@ -716,7 +1085,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 5"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE
+	AppendToResults("AUTOTEST_VERSION: 6"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
@@ -730,6 +1099,18 @@ void AutoTesterInit()
 		string packedDetail;
 		bool bPackedOK = CheckPackedDecode(packedDetail);
 		RecordTestResult(TEST_PACKED, bPackedOK, packedDetail);
+
+		string imageDetail;
+		bool bImagesOK = CheckImageFiles(imageDetail);
+		RecordTestResult(TEST_IMAGES, bImagesOK, imageDetail);
+
+		string textDetail;
+		bool bTextOK = CheckScriptText(textDetail);
+		RecordTestResult(TEST_SCRIPT_TEXT, bTextOK, textDetail);
+
+		string ffDetail;
+		bool bFFOK = CheckDirFF(ffDetail);
+		RecordTestResult(TEST_DIRFF, bFFOK, ffDetail);
 	}
 
 	//a run that was killed mid-way can leave the player's files parked under their backup names: put them back first
@@ -1152,6 +1533,11 @@ void AutoTesterUpdate()
 			string f = s_outDir + "autotest_newgame.png";
 			bool bOK = s_screenshotError.empty() && GetFileSizeBytes(f) > 0;
 			RecordTestResult(TEST_NEWGAME_SHOT, bOK, bOK ? f : s_screenshotError);
+
+			string stateDetail;
+			bool bStateOK = CheckStateRoundTrip(stateDetail);
+			RecordTestResult(TEST_STATE, bStateOK, stateDetail);
+
 			SetStep(STEP_QUIT_GAME);
 			break;
 		}

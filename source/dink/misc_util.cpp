@@ -12,8 +12,11 @@ a single character, updating the null at the end. */
 }
 
 
-void dink_decompress( unsigned char *in, char * destBuf )
+//Both of these turn a script file into text.  pIn holds inSize bytes (a 0 ends it sooner), and no more than
+//destSize bytes are written, the ending 0 included: a script that would be longer is cut there.
+void dink_decompress( unsigned char *in, int inSize, char * destBuf, int destSize )
 {
+	if (destSize < 2) return;
 
 	const int stackSize = 2*1024;
 	unsigned char stack[stackSize], pair[128][2];
@@ -21,7 +24,11 @@ void dink_decompress( unsigned char *in, char * destBuf )
 	memset(stack, 0, stackSize);
 	memset(pair, 0, 128*2);
 
+	const unsigned char *pEnd = in + (inSize > 0 ? inSize : 0);
 	int outputSize = 0;
+
+	destBuf[0] = 0;
+	if (in >= pEnd) return;
 
 	c = *in; in++;
 
@@ -29,6 +36,7 @@ void dink_decompress( unsigned char *in, char * destBuf )
 	{
 		//read optional pair count and pair table
 		int readCount = (c-128)*2;
+		if (readCount > (int)(pEnd - in)) readCount = (int)(pEnd - in); //the file ends inside its table
 		memcpy(&pair,in, readCount );
 		in += readCount;
 	}
@@ -49,14 +57,14 @@ void dink_decompress( unsigned char *in, char * destBuf )
 			c = stack[--top];
 		else
 		{
-			if ((c = *in) == 0) break;
+			if (in >= pEnd || (c = *in) == 0) break;
 			in++;
 		}
 		
 		/* Push pair on stack or output byte to file */
 		if (c > 127)
 		{
-			if (top >= stackSize )
+			if (top > stackSize-2 ) //two bytes are pushed
 			{
 #ifdef _DEBUG
 				LogMsg("Malformed .d file, can't read it.  Would overwrite random memory on the old Dink versions.");
@@ -73,6 +81,12 @@ void dink_decompress( unsigned char *in, char * destBuf )
 			if (c == '\r') c = '\n';
 			if (c == 9) c = ' ';
 
+			if (outputSize >= destSize-1)
+			{
+				LogMsg("Script is too big, only the first %d bytes of it are used", outputSize);
+				break;
+			}
+
 			destBuf[outputSize] = c;
 			outputSize++;
 			}
@@ -84,19 +98,28 @@ void dink_decompress( unsigned char *in, char * destBuf )
 #endif
 }
 
-void decompress_nocomp (uint8 *in, char destBuf[])
+void decompress_nocomp (uint8 *in, int inSize, char *destBuf, int destSize)
 {
-	int c, top = 0;
+	if (destSize < 1) return;
+
+	int c;
+	const uint8 *pEnd = in + (inSize > 0 ? inSize : 0);
 
 	int outputSize = 0;
 
 	for (;;)
 	{
-			if ((c = *in) == 0) break;
+			if (in >= pEnd || (c = *in) == 0) break;
 			in++;
 		
 			if (c == '\r') c = '\n';
 			if (c == 9) c = ' ';
+
+			if (outputSize >= destSize-1)
+			{
+				LogMsg("Script is too big, only the first %d bytes of it are used", outputSize);
+				break;
+			}
 
 			destBuf[outputSize] = c;
 			outputSize++;
@@ -211,44 +234,60 @@ void decompress_nocomp (FILE *in, char destBuf[])
 
 */
 
-void replace(const char *this1, char *that, char *line)
+//Replaces every this1 in line with that (case doesn't matter).  line is a buffer of lineSize bytes: a
+//replacement that would make the text longer than that is not made, and nothing after it is either.
+void replace(const char *this1, const char *that, char *line, size_t lineSize)
 {
+	const size_t thisLen = strlen(this1);
+	const size_t thatLen = strlen(that);
+	if (thisLen == 0) return;
 
-	char hold[500];
-	char thisup[512],lineup[512];
-	int u,i;
+	string hold;
+	string thisup(this1);
+	ToUpperCase(&thisup[0]);
+
+	size_t u;
 	int checker;
+
+	//'that' can hold this1 again (a script can name a variable so its own value brings it back), which used to
+	//replace forever: this many rounds is more than any line has room for
+	int roundsLeft = (int)lineSize + 16;
 
 start:
 
-	strcpy_safe(hold,"");
-	strcpy_safe(lineup,line);
-	strcpy_safe(thisup,this1);
-	ToUpperCase(lineup);
-	ToUpperCase(thisup);
-	if (strstr(lineup,thisup) == NULL) return;
+	if (roundsLeft-- <= 0) return;
+
+	{
+		string lineup(line);
+		ToUpperCase(&lineup[0]);
+		if (strstr(lineup.c_str(),thisup.c_str()) == NULL) return;
+	}
+
+	const size_t lineLen = strlen(line);
+
 	checker = -1;
-	strcpy_safe(hold,"");
-	for (u = 0; u < strlen(line); u++)
+	for (u = 0; u < lineLen; u++)
 	{
 		if (checker > -1)
 		{
-			if (toupper(line[u]) == toupper(this1[checker]))
+			if (toupper((unsigned char)line[u]) == toupper((unsigned char)this1[checker]))
 			{
-				if (checker+1 == strlen(this1))
+				if ((size_t)checker+1 == thisLen)
 				{
 doit:
-					u = u - (int)strlen(this1);
+					u = u - thisLen;
 					u++;
-					for (i = 0; i < u; i++) hold[i] = line[i];
-					for (i = 0; i < strlen(that); i++) hold[(u)+i]=that[i];
-					hold[strlen(that)+u] = 0;
-					for (i = 0; i < (strlen(line)-u)-strlen(this1); i++)
+
+					if (lineLen - thisLen + thatLen + 1 > lineSize)
 					{
-						hold[(u+strlen(that))+i] = line[(u+strlen(this1))+i];
+						LogMsg("Text is too long to put a value in: %s", line);
+						return;
 					}
-					hold[(strlen(line)-strlen(this1))+strlen(that)] = 0;
-					strcpy_safe(line,hold);
+
+					hold.assign(line, u);
+					hold.append(that, thatLen);
+					hold.append(line + u + thisLen, lineLen - u - thisLen);
+					memcpy(line, hold.c_str(), hold.length()+1);
 					goto start;
 				}
 				checker++;
@@ -256,26 +295,31 @@ doit:
 		}
 		if( checker == -1)
 		{
-			if (toupper(line[u]) == toupper(this1[0]))
+			if (toupper((unsigned char)line[u]) == toupper((unsigned char)this1[0]))
 			{
 				checker = 1;
-				if (strlen(this1) == 1) goto doit;
+				if (thisLen == 1) goto doit;
 			}
 		}
 	}
 }
 
 //OPTIMIZE - this function is dumb, especially the way it tries to remove the last /n
-bool separate_string (const char str[255], int num, char liney, char *return1) 
+//return1 is a buffer of returnSize bytes; a piece that is longer is cut to fit
+bool separate_string (const char *str, int num, char liney, char *return1, size_t returnSize) 
 {
+	if (returnSize == 0) return false;
 
 	int l;
-	int k;
+	size_t k;
 	l = 1;
 
-	strcpy_safe(return1 ,"");
+	size_t outLen = 0;
+	return1[0] = 0;
 
-	for (k = 0; k <= strlen(str); k++)
+	const size_t strLength = strlen(str);
+
+	for (k = 0; k <= strLength; k++)
 	{
 		if (str[k] == liney)
 		{
@@ -283,33 +327,33 @@ bool separate_string (const char str[255], int num, char liney, char *return1)
 			if (l == num+1)
 				goto done;
 
-			if (k < strlen(str)) strcpy_safe(return1,"");
+			if (k < strLength)
+			{
+				outLen = 0;
+				return1[0] = 0;
+			}
 		}
-		if (str[k] != liney)
+		if (str[k] != liney && str[k] != 0)
 		{
-		   
-		   strncat(return1, &str[k], 1);//replaced with this method, fixes issue with emscripten due to overlapping memory probably
-		  //sprintf(return1, "%s%c", return1, str[k]);
+			if (outLen < returnSize-1)
+			{
+				return1[outLen++] = str[k];
+				return1[outLen] = 0;
+			}
 		}
 	}
 
-	if (l < num)  strcpy_safe(return1,"");
+	if (l < num)  return1[0] = 0;
 
-	replace("\n","",return1); //Take the /n off it.
+	replace("\n","",return1, returnSize); //Take the /n off it.
 
-/*
-	char s[2];
-	s[0] = 9; //tab
-	s[1] = 0; //null
-	replace(s,"",return1); //Take the /n off it.
-*/
 	return(false);
 
 done:
 
-	if (l < num)  strcpy_safe(return1,"");
+	if (l < num)  return1[0] = 0;
 
-	replace("\n","",return1); //Take the /n off it.
+	replace("\n","",return1, returnSize); //Take the /n off it.
 
 	return(true);
 }

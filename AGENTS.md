@@ -21,8 +21,9 @@ Project operating instructions for AI assistants working in this repository.
 
 `script\TestAll.bat` runs every automated test and prints a PASS/FAIL/SKIP
 table (also written to `script\testruns\testall_summary.txt`), exit 0/1:
-the unit tests (`dinkc_goto`, `dmod_cleanup` and proton's `archive_safety`
-built with MSVC, plus `node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`,
+the unit tests (`dinkc_goto`, `dmod_cleanup`, `dmod_files` and proton's
+`archive_safety` and `image_safety` built with MSVC, plus
+`node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`,
 `html5`, `ios` or `all` to also run those drivers (they need their builds and
 machines, see below), `nowin` to skip the Windows game run. It never builds
 the game (TestIOS.bat aside, which builds for the simulator): build first. The `dmod_cleanup` exe only accepts a fixture path containing
@@ -31,6 +32,12 @@ the game (TestIOS.bat aside, which builds for the simulator): build first. The `
 `archive_safety` is proton's `tests/archive_safety.cpp` (the .dmod unpacker,
 `shared/util/archive` and `shared/util/bzip2`); it also gets a fresh fixture
 folder per run and is skipped when the proton checkout doesn't have it.
+`image_safety` is proton's `tests/image_safety.cpp` (the BMP, RTTEX and JPG
+loaders), skipped the same way. `dmod_files` is `tests/dmod_files.cpp`: the
+script text decoder, `separate_string`, `replace` and the dir.ff reader,
+built from `source/dink/misc_util.cpp` and `FFReader.cpp` with
+`tests/dmod_files_stubs/` standing in for the engine (build lines at the top
+of the file; add `/fsanitize=address` when changing those readers).
 Android has a driver (`TestAndroid.bat`, below) but no device or emulator
 here has run it yet; `all` doesn't include it.
 
@@ -62,7 +69,7 @@ plays a throwaway DinkC test DMOD (below), deletes everything it installed
 (saves/continue state are preserved via backup+restore), writes
 `autotest/autotest_results.txt` plus `autotest_mainmenu.png` /
 `autotest_newgame.png` in the save dir, and quits.
-The results file is the authoritative pass/fail channel (`SUMMARY: PASS (8/8)`
+The results file is the authoritative pass/fail channel (`SUMMARY: PASS (12/12)`
 on the last line; the process exit code is always 0). Implementation:
 `source/AutoTester.cpp` state machine, hooked from `App::Update`/`App::Draw`;
 the two test DMODs are constants at the top of that file (browser test looks
@@ -100,6 +107,65 @@ don't fit their data (cut short, sizes past the end, impossible sizes) must
 come back NULL. Sprites and tiles of a DMOD load through `FileManager::Get`,
 which unpacks anything that starts with an RTPACK header, so this path sees
 files from strangers. Add a row to `CheckPackedDecode`'s table for a new case.
+
+`IMAGE_FILES`, `SCRIPT_TEXT` and `DIR_FF` (December 2026, results version 6)
+hand the loaders files that don't hold what they say: images through
+`SoftSurface::LoadFileFromMemory` (both BMP loaders, RTTEX, JPG, PNG), script
+text through the `.d` decoder, `separate_string` and `replace`, and index
+files through `FFReader`. Each case must load or be turned down as its table
+says. `IMAGE_FILES` needs the proton checks from December 2026 (see the
+flatpak pin below) and fails against older proton. The DinkC script gained
+`long_line`, `long_word`, `long_text`, `bad_numbers` and `ini_numbers` for
+the interpreter itself.
+
+`STATE_ROUNDTRIP` (same version) runs in the new game: the pass that tidies
+a loaded state file (`SanitizeLoadedState`) must change no byte of the
+running game (`CountBytesSanitizeLoadedStateChanges`), and the game must
+load a state it just wrote with the player's data unchanged. It is the guard
+against a new check in that pass altering good saves. The files themselves
+aren't compared: a load renumbers the pictures (`DefragUsedPicIDs`), so a
+state saved after a load never matches the one loaded. Then the other way:
+`SaveStateWithBadValues` writes a state with numbers and text no game would
+write, and loading it must leave nothing for the pass to fix (with the pass
+switched off the check fails, that was tried). A field added to
+`SanitizeLoadedState` gets a bad value in `SaveStateWithBadValues` too.
+
+Asserts: the iOS driver tests a Debug build, and an assert there stops the
+run. Nothing a file or a script can hold may reach an `assert`; turn the
+file down or clamp the number instead. The Debug Windows build ran
+`-autotest` clean in December 2026.
+
+### Files of a DMOD are input (December 2026)
+
+Everything in a DMOD folder is written by a stranger: images, `dir.ff`,
+scripts, `dink.ini`, `dink.dat`, `map.dat`, `hard.dat`, and also save and
+state files (a DMOD can ship `save*.dat`, `autosave.dat` and
+`continue_state.dat`, and its own script can load them). Rules the code
+follows now, keep to them:
+
+- Script and ini text only goes into a buffer together with the buffer's
+  size: `read_next_line`, `get_word`, `separate_string`, `replace`,
+  `decipher_string`, `dink_decompress` and `decompress_nocomp` all take one
+  and cut what doesn't fit. `strcpy_safe` is NOT bounded (it is a plain
+  copy): don't use it for text from a file unless the length is known.
+- A number from a script, dink.ini, a map or a save is checked where it
+  becomes an array index: `IsBadSpriteIndex`, `IsBadScriptIndex`,
+  `SequenceIsValid`, `IsValidPicIndex`, `SafeMapIndex`, `SafeItemIndex`,
+  `SafeMagicIndex` (the `Safe...` ones give slot 0, which the game doesn't
+  use, for a number out of range). A new DinkC command that takes a sprite,
+  sequence, frame, script or screen number needs the same check.
+- Loaded data is cleaned once, right after the read: `SanitizePlayerInfo`
+  (saves), `SanitizeLoadedState` (state files), `SanitizeSmallMap` (a map
+  screen). Add new fields that index something to those.
+- `FFReader` checks the index of a `dir.ff` against the file's size.
+
+Kept on purpose, real DMODs depend on it (the DMOD library was measured,
+see the limits in `process_line`): script lines up to 511 characters, words
+up to 99, script file names up to 15 characters (longer ones are cut, as the
+name field always did), choice text longer than its 100 character row (it
+runs into the next rows, never past the table), only the first 20 choices of
+a menu shown, frame number 100 in `SET_SPRITE_INFO`, and BMPs whose last
+rows are missing. Treat a DMOD as a program, not as a document.
 
 DMOD installs go through proton's `TarHandler`. With `limitToSingleSubdir`
 (always on here) an archive must put everything in one folder: files in the
@@ -302,7 +368,12 @@ have wanted.
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
-  needs newer proton); it now points at `74b3c05` (the size-checked `DecompressRTPackToMemory` the autotest's `PACKED_DECODE` calls, and the reworked archive reader). Bump it whenever RTDink
+  needs newer proton); it now points at `73c745a` (the image loader
+  changes, which the autotest's `IMAGE_FILES` check needs; before that
+  `74b3c05` for `PACKED_DECODE` and the reworked archive reader). The Mac
+  and iOS builds take proton from GitHub too, so until that commit is
+  pushed the flatpak build fails and `IMAGE_FILES` fails on Mac and
+  iOS. Bump the pin whenever RTDink
   starts using newer proton, and push that proton commit first. Proton
   fixes that aren't on GitHub yet are not in the flatpak.
 - The script shows only the last 5 lines of a failed build. For the real
