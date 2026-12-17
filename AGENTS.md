@@ -21,13 +21,16 @@ Project operating instructions for AI assistants working in this repository.
 
 `script\TestAll.bat` runs every automated test and prints a PASS/FAIL/SKIP
 table (also written to `script\testruns\testall_summary.txt`), exit 0/1:
-the unit tests (`dinkc_goto` and `dmod_cleanup` built with MSVC, plus
-`node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`,
+the unit tests (`dinkc_goto`, `dmod_cleanup` and proton's `archive_safety`
+built with MSVC, plus `node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`,
 `html5`, `ios` or `all` to also run those drivers (they need their builds and
 machines, see below), `nowin` to skip the Windows game run. It never builds
 the game (TestIOS.bat aside, which builds for the simulator): build first. The `dmod_cleanup` exe only accepts a fixture path containing
 `deletion-safety`; TestAll makes a fresh one per run under
 `script\testruns\unit\fixtures\` (gitignored, never deleted by the script).
+`archive_safety` is proton's `tests/archive_safety.cpp` (the .dmod unpacker,
+`shared/util/archive` and `shared/util/bzip2`); it also gets a fresh fixture
+folder per run and is skipped when the proton checkout doesn't have it.
 Android has a driver (`TestAndroid.bat`, below) but no device or emulator
 here has run it yet; `all` doesn't include it.
 
@@ -59,7 +62,7 @@ plays a throwaway DinkC test DMOD (below), deletes everything it installed
 (saves/continue state are preserved via backup+restore), writes
 `autotest/autotest_results.txt` plus `autotest_mainmenu.png` /
 `autotest_newgame.png` in the save dir, and quits.
-The results file is the authoritative pass/fail channel (`SUMMARY: PASS (7/7)`
+The results file is the authoritative pass/fail channel (`SUMMARY: PASS (8/8)`
 on the last line; the process exit code is always 0). Implementation:
 `source/AutoTester.cpp` state machine, hooked from `App::Update`/`App::Draw`;
 the two test DMODs are constants at the top of that file (browser test looks
@@ -89,6 +92,20 @@ Against the older SoftSurface it fails on the MS Paint case (alpha 0, an
 invisible image); with the top-down row flip broken it fails on
 `rgb32_alpha_topdown`. Add a case to `CheckBMPDecode`'s table for a new
 format.
+
+`PACKED_DECODE` (December 2026, results version 5) packs a buffer with
+proton's RTPACK code and unpacks it through the size-checked
+`DecompressRTPackToMemory`: the good one must round trip, and headers that
+don't fit their data (cut short, sizes past the end, impossible sizes) must
+come back NULL. Sprites and tiles of a DMOD load through `FileManager::Get`,
+which unpacks anything that starts with an RTPACK header, so this path sees
+files from strangers. Add a row to `CheckPackedDecode`'s table for a new case.
+
+DMOD installs go through proton's `TarHandler`. With `limitToSingleSubdir`
+(always on here) an archive must put everything in one folder: files in the
+base, a second folder, names that leave the folder, GNU long-name entries
+and archives with no folder at all are refused as "Error -4 unpacking".
+`firstDirCreated` never has a trailing slash.
 
 Player data during a run: `state.dat` and `dink/continue_state.dat` are
 parked under `.autotest_bak` names and put back at cleanup; a run that was
@@ -262,7 +279,7 @@ have wanted.
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
-  needs newer proton); it now points at `5119d4d` (top-down and 16-bit BMPs, which the autotest checks). Bump it whenever RTDink
+  needs newer proton); it now points at `74b3c05` (the size-checked `DecompressRTPackToMemory` the autotest's `PACKED_DECODE` calls, and the reworked archive reader). Bump it whenever RTDink
   starts using newer proton, and push that proton commit first. Proton
   fixes that aren't on GitHub yet are not in the flatpak.
 - The script shows only the last 5 lines of a failed build. For the real

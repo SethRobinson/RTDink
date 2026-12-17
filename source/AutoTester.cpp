@@ -64,7 +64,8 @@ const char *TEST_NEWGAME_SHOT = "NEWGAME_SCREENSHOT";
 const char *TEST_DINKC = "DINKC_SCRIPTS";
 const char *TEST_CLEANUP = "CLEANUP";
 const char *TEST_BMP = "BMP_DECODE";
-const int TOTAL_HEADLINE_TESTS = 7;
+const char *TEST_PACKED = "PACKED_DECODE";
+const int TOTAL_HEADLINE_TESTS = 8;
 
 const char *DINKC_LINE_PREFIX = "DINKC_TEST: ";
 
@@ -312,6 +313,112 @@ static bool CheckBMPDecode(string &detail)
 		}
 	}
 	detail = toString(caseCount) + " formats x 2 loaders";
+	return true;
+}
+
+//Packed data (proton's RTPACK, what the .rttex and .rtfont files are and what any loaded file may claim to be),
+//checked in memory so it needs no files.  A good one has to come back byte for byte; one whose header doesn't
+//fit the data it sits on has to be turned down by the loader, not read.
+static bool CheckPackedDecode(string &detail)
+{
+	string original;
+	for (int i = 0; i < 5000; i++) original += char('a' + (i * 7 + i / 13) % 26);
+
+	unsigned int packedSize = 0;
+	uint8 *pPacked = CompressMemoryToRTPack((uint8*)original.data(), (unsigned int)original.size(), &packedSize);
+	if (!pPacked || packedSize <= sizeof(rtpack_header))
+	{
+		SAFE_DELETE_ARRAY(pPacked);
+		detail = "could not pack the test data";
+		return false;
+	}
+	const vector<uint8> good(pPacked, pPacked + packedSize);
+	SAFE_DELETE_ARRAY(pPacked);
+
+	rtpack_header goodHeader;
+	memcpy(&goodHeader, &good[0], sizeof(rtpack_header));
+
+	enum eExpect { EXPECT_ALL, EXPECT_REFUSED, EXPECT_PADDED, EXPECT_START, EXPECT_REFUSED_OR_SIZE };
+	struct PackedTestCase
+	{
+		const char *pName;
+		unsigned int compressedSize, decompressedSize; //what the header says
+		unsigned int memSize;                          //how much data there really is
+		bool bDamageData;
+		eExpect expect;
+	};
+
+	const unsigned int goodSize = (unsigned int)good.size();
+	const PackedTestCase cases[] =
+	{
+		{ "good", goodHeader.compressedSize, goodHeader.decompressedSize, goodSize, false, EXPECT_ALL },
+		{ "header_cut", goodHeader.compressedSize, goodHeader.decompressedSize, (unsigned int)sizeof(rtpack_header) - 1, false, EXPECT_REFUSED },
+		{ "data_cut", goodHeader.compressedSize, goodHeader.decompressedSize, goodSize - 10, false, EXPECT_REFUSED },
+		{ "compressed_size_past_end", goodHeader.compressedSize + 1, goodHeader.decompressedSize, goodSize, false, EXPECT_REFUSED },
+		{ "compressed_size_huge", 0xffffffffu, goodHeader.decompressedSize, goodSize, false, EXPECT_REFUSED },
+		{ "size_max", goodHeader.compressedSize, 0xffffffffu, goodSize, false, EXPECT_REFUSED },
+		{ "size_near_max", goodHeader.compressedSize, 0xfffffffeu, goodSize, false, EXPECT_REFUSED },
+		{ "size_impossible", goodHeader.compressedSize, 500u * 1024u * 1024u, goodSize, false, EXPECT_REFUSED },
+		{ "size_bigger", goodHeader.compressedSize, goodHeader.decompressedSize + 100, goodSize, false, EXPECT_PADDED },
+		{ "size_smaller", goodHeader.compressedSize, 100, goodSize, false, EXPECT_START },
+		{ "data_damaged", goodHeader.compressedSize, goodHeader.decompressedSize, goodSize, true, EXPECT_REFUSED_OR_SIZE },
+	};
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		const PackedTestCase &tc = cases[i];
+
+		//the loader only gets memSize bytes to look at: anything it reads past them is not ours
+		vector<uint8> data(good.begin(), good.begin() + tc.memSize);
+		if (tc.memSize >= sizeof(rtpack_header))
+		{
+			rtpack_header header = goodHeader;
+			header.compressedSize = tc.compressedSize;
+			header.decompressedSize = tc.decompressedSize;
+			memcpy(&data[0], &header, sizeof(rtpack_header));
+		}
+		if (tc.bDamageData)
+		{
+			for (size_t b = sizeof(rtpack_header) + 20; b < sizeof(rtpack_header) + 40 && b < data.size(); b++) data[b] ^= 0x5a;
+		}
+
+		unsigned int sizeOut = 12345;
+		uint8 *pOut = DecompressRTPackToMemory(&data[0], (unsigned int)data.size(), &sizeOut);
+		bool bOK = false;
+
+		switch (tc.expect)
+		{
+		case EXPECT_ALL:
+			bOK = pOut && sizeOut == original.size() && memcmp(pOut, original.data(), original.size()) == 0;
+			break;
+		case EXPECT_REFUSED:
+			bOK = !pOut && sizeOut == 0;
+			break;
+		case EXPECT_PADDED:
+			//said to be longer than it is: the real data, then zeros
+			bOK = pOut && sizeOut == tc.decompressedSize && memcmp(pOut, original.data(), original.size()) == 0;
+			for (unsigned int b = (unsigned int)original.size(); bOK && b < sizeOut; b++) bOK = (pOut[b] == 0);
+			break;
+		case EXPECT_START:
+			//said to be shorter than it is: the start of it, or nothing
+			bOK = !pOut || (sizeOut == tc.decompressedSize && memcmp(pOut, original.data(), sizeOut) == 0);
+			break;
+		case EXPECT_REFUSED_OR_SIZE:
+			//scrambled data: usually turned down, but what matters is that it does nothing wild
+			bOK = pOut ? (sizeOut == tc.decompressedSize) : (sizeOut == 0);
+			break;
+		}
+
+		SAFE_DELETE_ARRAY(pOut);
+
+		if (!bOK)
+		{
+			detail = string("case ") + tc.pName + " failed";
+			return false;
+		}
+	}
+
+	detail = toString((int)(sizeof(cases) / sizeof(cases[0]))) + " cases";
 	return true;
 }
 
@@ -609,7 +716,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 4"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats)
+	AppendToResults("AUTOTEST_VERSION: 5"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
@@ -619,6 +726,10 @@ void AutoTesterInit()
 		string bmpDetail;
 		bool bBmpOK = CheckBMPDecode(bmpDetail);
 		RecordTestResult(TEST_BMP, bBmpOK, bmpDetail);
+
+		string packedDetail;
+		bool bPackedOK = CheckPackedDecode(packedDetail);
+		RecordTestResult(TEST_PACKED, bPackedOK, packedDetail);
 	}
 
 	//a run that was killed mid-way can leave the player's files parked under their backup names: put them back first

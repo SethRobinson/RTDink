@@ -20,6 +20,9 @@ REM  Unit tests (no game build needed):
 REM    dinkc_goto     tests\dinkc_goto.cpp, built with MSVC
 REM    dmod_cleanup   tests\dmod_cleanup.cpp, built with MSVC, run
 REM                   against a fresh folder in testruns\unit\fixtures
+REM    archive_safety proton's tests\archive_safety.cpp (the .dmod
+REM                   unpacker), built with MSVC, run in a fresh folder
+REM                   in testruns\unit\fixtures
 REM    html5_loader   node tests\html5_loader.cjs (skipped without node)
 REM  The smoke tests need their builds to exist already (this script
 REM  never builds the game, except that TestIOS.bat builds for the
@@ -33,6 +36,8 @@ REM ============================================================
 set "SCRIPT_DIR=%~dp0"
 set "RTDINK=%SCRIPT_DIR%.."
 set "PROTON_SHARED=%SCRIPT_DIR%..\..\shared"
+set "PROTON_TESTS=%SCRIPT_DIR%..\..\tests"
+set "BZ2=%SCRIPT_DIR%..\..\shared\util\bzip2"
 set "RUNS_DIR=%SCRIPT_DIR%testruns"
 set "UNIT_DIR=%SCRIPT_DIR%testruns\unit"
 set "SUMMARY=%SCRIPT_DIR%testruns\testall_summary.txt"
@@ -102,6 +107,25 @@ if "%HAVE_CL%"=="1" (
 	)
 ) else (
 	call :record dmod_cleanup FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: archive_safety ----
+if not exist "%PROTON_TESTS%\archive_safety.cpp" (
+	call :record archive_safety SKIP "this proton checkout has no tests\archive_safety.cpp"
+) else if "%HAVE_CL%"=="1" (
+	cl /nologo /EHsc /W3 /WX /I "%PROTON_TESTS%\archive_stubs" /Fe"%UNIT_DIR%\archive_safety.exe" /Fo"%UNIT_DIR%\\" "%PROTON_TESTS%\archive_safety.cpp" "%BZ2%\blocksort.c" "%BZ2%\bzlib.c" "%BZ2%\compress.c" "%BZ2%\crctable.c" "%BZ2%\decompress.c" "%BZ2%\huffman.c" "%BZ2%\randtable.c" > "%UNIT_DIR%\archive_safety_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record archive_safety FAIL "build failed, see testruns\unit\archive_safety_build.txt"
+	) else (
+		REM it wants a folder with no earlier run in it, and deletes nothing
+		set "FIXTURE=%UNIT_DIR%\fixtures\archive-safety_!RANDOM!!RANDOM!"
+		mkdir "!FIXTURE!"
+		for %%f in ("!FIXTURE!") do set "FIXTURE=%%~ff"
+		"%UNIT_DIR%\archive_safety.exe" "!FIXTURE!" > "%UNIT_DIR%\archive_safety.txt" 2>&1
+		if errorlevel 1 (call :record archive_safety FAIL "see testruns\unit\archive_safety.txt") else (call :record archive_safety PASS "")
+	)
+) else (
+	call :record archive_safety FAIL "MSVC not found at %VCVARS%"
 )
 
 REM ---- unit: html5_loader ----
