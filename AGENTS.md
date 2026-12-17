@@ -271,7 +271,7 @@ have wanted.
   can't while the game is running). The exe imports it by ordinal and the
   ordinals are fixed, so an exe built before the upgrade runs with the new
   DLL. `zlib1.dll` is the 32-bit zlib: the x64 game never loaded it
-  (`libcurl-x64.dll` carries its own zlib, 1.2.11), so the package scripts
+  (`libcurl-x64.dll` carries its own, zlib-ng since libcurl 8.24), so the package scripts
   and the installer stopped shipping it, and the installer deletes the copy
   an older install left. `bin\zlib1.dll` stays in the repo only for the
   Win32 project configurations.
@@ -349,6 +349,35 @@ have wanted.
   app specific). Override with the NOTARY_PROFILE env var if needed.
 - Gotcha fixed July 2026: on OSX `GetDMODRootPath()` returns the absolute
   save path, so it must not be passed to
+### libcurl on Windows (updated December 2026)
+
+- The Windows game downloads through `libcurl-x64.dll` (`RT_USE_LIBCURL`,
+  proton's `Network/NetHTTP_libCURL.cpp`). Since December 18, 2026 that is
+  libcurl 8.24.0, the official curl-for-win binary kept in
+  `..\shared\win\lib\x64` (was 7.67.0 with OpenSSL 1.1.1b, both from 2019).
+  Source, hashes and update steps: `..\shared\win\lib\x64\LIBCURL_README.txt`.
+- It is ONE DLL with its TLS library (LibreSSL) linked in. The game ships
+  `libcurl-x64.dll`, `curl-ca-bundle.crt` and `LICENSE.libcurl.txt`;
+  `libssl-1_1-x64.dll` and `libcrypto-1_1-x64.dll` are gone from `bin`, the
+  package scripts and the installer, and the installer deletes the copies an
+  older install left. The CA bundle is still needed: the code passes it as
+  `CURLOPT_CAINFO`, relative to the working directory.
+- `bin\` is gitignored apart from a few files, so these three are copied
+  from `..\shared\win\lib\x64` by hand (INSTALL.md step). The linker input
+  is still `libcurl.dll.a`, the project file didn't change. After copying a
+  new set of headers and import library, set their modified time to now or
+  MSBuild won't notice them (the zip's dates are older than the object files).
+- `bin\curl-ca-bundle.crt` is also what the Android build copies into its
+  assets (`AndroidGradle\PrepareResources.bat`) and what the iOS project
+  bundles, so refreshing it for Windows refreshes it for those on their
+  next build.
+- Not updated, other platforms: iOS links the libcurl 7.74.0 / OpenSSL
+  1.1.1i xcframework on the Mac (`/Users/Seth/dev/Frameworks`), Android
+  links static libcurl 8.9.1 / OpenSSL 3.4.0 from proton's
+  `shared\android\optional_src\libs\libcurl-android`, Linux uses the
+  flatpak runtime's libcurl, and the macOS and HTML5 builds don't use
+  libcurl at all.
+
   `CreateDirectoryRecursively(GetSavePath(), ...)` the way the relative
   Windows/Linux "dmods/" values are; doing so recreates the save dir inside
   itself.

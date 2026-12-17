@@ -106,9 +106,9 @@ copy "..\..\..\bin\dink.exe" .
   
   
    copy "..\..\..\bin\zlibwapi.dll" .
-   copy "..\..\..\bin\libcrypto-1_1-x64.dll" .
+   REM libcurl-x64.dll has its TLS library (LibreSSL) linked in, so there are no OpenSSL DLLs to ship
    copy "..\..\..\bin\libcurl-x64.dll" .
-   copy "..\..\..\bin\libssl-1_1-x64.dll" .
+   copy "..\..\..\bin\LICENSE.libcurl.txt" .
    copy "..\..\..\bin\curl-ca-bundle.crt" .
   
  mkdir audio

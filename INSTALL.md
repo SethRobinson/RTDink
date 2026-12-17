@@ -93,9 +93,8 @@ If you have any issues, check out these two pages for more info on the Proton en
 5. Copy the required x64 DLLs and curl certificate into `proton\RTDink\bin`:
    * `proton\shared\win\fmodstudio\api\core\lib\x64\fmod.dll`
    * `proton\shared\win\lib\64\zlibwapi.dll`
-   * `proton\shared\win\lib\x64\libcurl-x64.dll`
-   * `proton\shared\win\lib\x64\libcrypto-1_1-x64.dll`
-   * `proton\shared\win\lib\x64\libssl-1_1-x64.dll`
+   * `proton\shared\win\lib\x64\libcurl-x64.dll` (libcurl 8 with its TLS library linked in; it needs no OpenSSL DLLs. If `libcrypto-1_1-x64.dll` and `libssl-1_1-x64.dll` are in `bin` from an older setup, delete them)
+   * `proton\shared\win\lib\x64\LICENSE.libcurl.txt` (only the package scripts need it)
    * `proton\shared\win\lib\x64\curl-ca-bundle.crt`
 
 6. Your Dink Smallwood HD build should be ready to run!

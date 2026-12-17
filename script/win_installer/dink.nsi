@@ -101,9 +101,12 @@ SectionIn RO
   
   
    File "..\..\bin\zlibwapi.dll"
-   File "..\..\bin\libcrypto-1_1-x64.dll"
+   ;libcurl-x64.dll has its TLS library (LibreSSL) linked in. The OpenSSL 1.1 DLLs the old
+   ;libcurl needed are no longer shipped: remove the ones an older install left behind.
+   Delete "$INSTDIR\libcrypto-1_1-x64.dll"
+   Delete "$INSTDIR\libssl-1_1-x64.dll"
    File "..\..\bin\libcurl-x64.dll"
-   File "..\..\bin\libssl-1_1-x64.dll"
+   File "..\..\bin\LICENSE.libcurl.txt"
    File "..\..\bin\curl-ca-bundle.crt"
   
   
@@ -226,10 +229,12 @@ Section "Uninstall"
    Delete "$INSTDIR\zlib1.dll"
    Delete "$INSTDIR\zlibwapi.dll"
   
- Delete "$INSTDIR\libcrypto-1_1-x64.dll"
-   Delete "$INSTDIR\libcurl-x64.dll"
+   ;the two OpenSSL 1.1 DLLs are from installs made before the libcurl 8 update
+   Delete "$INSTDIR\libcrypto-1_1-x64.dll"
    Delete "$INSTDIR\libssl-1_1-x64.dll"
-  Delete "$INSTDIR\curl-ca-bundle.crt"
+   Delete "$INSTDIR\libcurl-x64.dll"
+   Delete "$INSTDIR\LICENSE.libcurl.txt"
+   Delete "$INSTDIR\curl-ca-bundle.crt"
   
 
   
