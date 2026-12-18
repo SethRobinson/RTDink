@@ -38,7 +38,7 @@ android {
             keyPassword = props['RTkeyPassword']
         }
     }
-    compileSdk 35
+    compileSdk 36
 
 
     defaultConfig {
@@ -46,7 +46,7 @@ android {
 
         println 'Setting package name to '+applicationId
         minSdk 24
-        targetSdk 35
+        targetSdk 36
         versionCode 209
         versionName "2.08"
 
@@ -55,6 +55,9 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags ''
+                // 16 KB page alignment for our .so (Google Play requires it for apps targeting
+                // Android 15+); NDK r28 and later do this by default
+                arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
             }
 
 

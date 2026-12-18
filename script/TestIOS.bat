@@ -39,8 +39,8 @@ ssh %MAC_HOST% "test -d %MAC_REPO%/.git"
 if errorlevel 1 echo ERROR: No RTDink checkout on the mac. Run BuildMac.bat once to set it up. & goto :fail_pop
 ssh %MAC_HOST% "cd %MAC_PROTON% && git pull --ff-only" >NUL 2>&1
 
-git remote get-url studiomac >NUL 2>&1
-if errorlevel 1 git remote add studiomac %MAC_HOST%:%MAC_REPO%
+REM Push straight to MAC_HOST rather than a saved git remote, so a MAC_HOST override reaches git too
+set MAC_GIT_URL=%MAC_HOST%:%MAC_REPO%
 REM a non-bare repo refuses a push to its checked-out branch
 ssh %MAC_HOST% "cd %MAC_REPO% && git checkout -q --detach --force HEAD" >NUL 2>&1
 
@@ -58,11 +58,11 @@ for /f %%C in ('git commit-tree !SNAP_TREE! -p HEAD -m "ios test snapshot (throw
 set GIT_INDEX_FILE=
 del "%TEMP%\rtdink_ios_snapshot_index" >NUL 2>&1
 if not defined SNAP_COMMIT echo ERROR: Failed to snapshot the working tree. & goto :fail_pop
-git push studiomac !SNAP_COMMIT!:refs/heads/%BUILD_BRANCH% --force
+git push %MAC_GIT_URL% !SNAP_COMMIT!:refs/heads/%BUILD_BRANCH% --force
 if errorlevel 1 echo ERROR: Failed to push to the mac. & goto :fail_pop
 goto :push_done
 :push_head
-git push studiomac HEAD:refs/heads/%BUILD_BRANCH% --force
+git push %MAC_GIT_URL% HEAD:refs/heads/%BUILD_BRANCH% --force
 if errorlevel 1 echo ERROR: Failed to push to the mac. & goto :fail_pop
 :push_done
 

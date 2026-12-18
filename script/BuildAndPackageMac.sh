@@ -61,7 +61,7 @@ fi
 security set-keychain-settings -lut 7200 "$LOGIN_KEYCHAIN" 2>/dev/null || true
 
 # ---------- build ----------
-echo "[1/6] Building Release (universal)..."
+echo "[1/7] Building Release (universal)..."
 cd "$OSX_DIR"
 xcodebuild -project RTDink.xcodeproj -configuration Release clean build > /tmp/rtdink_build.log 2>&1 || {
     echo "ERROR: build failed, last lines of /tmp/rtdink_build.log:"
@@ -71,7 +71,7 @@ xcodebuild -project RTDink.xcodeproj -configuration Release clean build > /tmp/r
 lipo -info "$APP/Contents/MacOS/$APP_NAME"
 
 # ---------- embed frameworks ----------
-echo "[2/6] Embedding SDL2 frameworks..."
+echo "[2/7] Embedding SDL2 frameworks..."
 FW_DST="$APP/Contents/Frameworks"
 rm -rf "$FW_DST"
 mkdir -p "$FW_DST"
@@ -84,7 +84,7 @@ for FW in SDL2 SDL2_mixer; do
 done
 
 # ---------- sign ----------
-echo "[3/6] Code signing (Developer ID, hardened runtime)..."
+echo "[3/7] Code signing (Developer ID, hardened runtime)..."
 # nested dylibs/frameworks first (SDL2_mixer ships optional codec dylibs on some releases)
 find "$FW_DST" -name "*.dylib" -print0 2>/dev/null | while IFS= read -r -d '' LIB; do
     codesign --force --options runtime $TS_FLAG -s "$IDENTITY" "$LIB"
@@ -95,16 +95,48 @@ codesign --force --options runtime $TS_FLAG -s "$IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Signature OK."
 
-# ---------- DMG ----------
-echo "[4/6] Building DMG..."
-mkdir -p "$OUT_DIR"
+# ---------- notarize ----------
+# notarize FILE: submit to Apple's notary service and wait (usually a few minutes)
+notarize() {
+    local SUBMIT_OUT SUB_ID
+    SUBMIT_OUT="$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)" || {
+        echo "$SUBMIT_OUT"
+        echo "ERROR: notarization submit failed."
+        exit 1
+    }
+    echo "$SUBMIT_OUT"
+    if ! echo "$SUBMIT_OUT" | grep -q "status: Accepted"; then
+        SUB_ID="$(echo "$SUBMIT_OUT" | awk '/^  id: /{print $2; exit}')"
+        echo "ERROR: notarization not accepted. Log:"
+        [ -n "$SUB_ID" ] && xcrun notarytool log "$SUB_ID" --keychain-profile "$NOTARY_PROFILE" || true
+        exit 1
+    fi
+}
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-ditto "$APP" "$STAGE/$APP_NAME.app"
-cp "$OSX_DIR/readme.txt" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
+
+# The app gets its own ticket stapled, not only the DMG: players copy the app out of the
+# DMG, and without a ticket inside it Gatekeeper must reach Apple on the first launch
+# (an offline Mac refuses to open it)
+if [ -z "$NO_NOTARIZE" ]; then
+    echo "[4/7] Notarizing the app..."
+    ditto -c -k --keepParent "$APP" "$STAGE/app.zip"
+    notarize "$STAGE/app.zip"
+    rm -f "$STAGE/app.zip"
+    xcrun stapler staple "$APP"
+    xcrun stapler validate "$APP"
+fi
+
+# ---------- DMG ----------
+echo "[5/7] Building DMG..."
+mkdir -p "$OUT_DIR"
+mkdir "$STAGE/dmg"
+ditto "$APP" "$STAGE/dmg/$APP_NAME.app"
+cp "$OSX_DIR/readme.txt" "$STAGE/dmg/"
+ln -s /Applications "$STAGE/dmg/Applications"
 rm -f "$DMG"
-hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -format UDZO -imagekey zlib-level=9 "$DMG"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE/dmg" -format UDZO -imagekey zlib-level=9 "$DMG"
 codesign --force $TS_FLAG -s "$IDENTITY" "$DMG"
 
 if [ -n "$NO_NOTARIZE" ]; then
@@ -112,26 +144,15 @@ if [ -n "$NO_NOTARIZE" ]; then
     exit 0
 fi
 
-# ---------- notarize ----------
-echo "[5/6] Notarizing (this waits on Apple, usually a few minutes)..."
-SUBMIT_OUT="$(xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)" || {
-    echo "$SUBMIT_OUT"
-    echo "ERROR: notarization submit failed."
-    exit 1
-}
-echo "$SUBMIT_OUT"
-if ! echo "$SUBMIT_OUT" | grep -q "status: Accepted"; then
-    SUB_ID="$(echo "$SUBMIT_OUT" | awk '/^  id: /{print $2; exit}')"
-    echo "ERROR: notarization not accepted. Log:"
-    [ -n "$SUB_ID" ] && xcrun notarytool log "$SUB_ID" --keychain-profile "$NOTARY_PROFILE" || true
-    exit 1
-fi
+echo "[6/7] Notarizing the DMG..."
+notarize "$DMG"
 
 # ---------- staple + verify ----------
-echo "[6/6] Stapling and verifying..."
+echo "[7/7] Stapling and verifying..."
 xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature -vv "$DMG"
+spctl --assess --type execute -vv "$APP"
 
 echo "============================================"
 echo " DONE: $DMG ($(du -h "$DMG" | cut -f1 | tr -d ' '))"

@@ -38,8 +38,8 @@ script text decoder, `separate_string`, `replace` and the dir.ff reader,
 built from `source/dink/misc_util.cpp` and `FFReader.cpp` with
 `tests/dmod_files_stubs/` standing in for the engine (build lines at the top
 of the file; add `/fsanitize=address` when changing those readers).
-Android has a driver (`TestAndroid.bat`, below) but no device or emulator
-here has run it yet; `all` doesn't include it.
+Android has a driver (`TestAndroid.bat`, below); `all` doesn't include it,
+since it needs an emulator or device running first.
 
 ### DinkC goto regression
 
@@ -221,8 +221,14 @@ to `script\testruns\<platform>\`, which is gitignored):
   installed (`AndroidGradle\BuildAndInstallDebug.bat`); parms go in as the
   `parms` intent extra. RTDink saves to the app's external files dir, so
   results come from `/sdcard/Android/data/com.rtsoft.rtdink/files/autotest/`
-  (run-as fallback). The debug APK builds (December 2026) but no device has
-  run the driver yet.
+  (run-as fallback, debuggable builds only). First run December 19, 2026:
+  the release APK passed on an API 35 x86_64 emulator (Google Play image).
+  Start the emulator with `-gpu host` (`-no-window -no-audio` keep it off
+  the desktop and speakers): with `swiftshader_indirect`, which `-gpu auto`
+  picked headless, Android's own `system_server` aborted on
+  `EGL_BAD_CONFIG` and restarted the system under the game ("autotest did
+  not finish (exited)"). Only the x86_64 library gets tested that way; the
+  arm64 one needs a real device.
 - `script\TestHTML5.bat` (+ `TestHTML5.ps1`) - serves `html5\` from a local
   HttpListener on 127.0.0.1 and loads `RTDink.html?parms=-autotest` in
   headless Edge (own profile in `%TEMP%\rtdink_autotest_edge`). The game
@@ -249,6 +255,10 @@ to `script\testruns\<platform>\`, which is gitignored):
   12.0 -> 15.0 (Xcode 27's minimum), and in proton the iOS delegate moved
   from the removed `UIAccelerometer` to CoreMotion and iOS `LogMsg` stopped
   passing log text to `printf` as a format (the DinkC `%n` check crashed it).
+- `BuildMac.bat` and `TestIOS.bat` push to `%MAC_HOST%:<repo>` directly
+  (December 2026). They used to push through a saved `studiomac` git remote
+  made from the first run's MAC_HOST, so `MAC_HOST=studiomac` (the ssh alias,
+  for when `studiomac.local` doesn't resolve) reached ssh but not git.
 
 Screenshots: the autotest reads the framebuffer with its own `glReadPixels`
 of `GetPrimaryGLX/Y`. `SoftSurface::BlitFromScreenFixed` places its read
@@ -459,6 +469,10 @@ have wanted.
 - Notarization reuses the `patchy-notary` notarytool keychain profile that
   was set up for the Patchy project (the credentials are Apple ID + team, not
   app specific). Override with the NOTARY_PROFILE env var if needed.
+- The package script notarizes twice (December 2026): the app first (zipped),
+  so its ticket can be stapled into the .app, then the DMG. With only the DMG
+  stapled, a player who copies the app out needs Gatekeeper to reach Apple
+  on the first launch, and an offline Mac refuses it.
 - Gotcha fixed July 2026: on OSX `GetDMODRootPath()` returns the absolute
   save path, so it must not be passed to
   `CreateDirectoryRecursively(GetSavePath(), ...)` the way the relative
@@ -495,6 +509,11 @@ have wanted.
 ## Releasing ("Build all three releases of the apps and upload them")
 
 When Seth asks for this, build and upload the Windows, Mac, and Linux releases.
+Before a real release, bump the version: `source/App.cpp` (`m_version`,
+`m_versionString`), `Info.plist` (`CFBundleShortVersionString`),
+`AndroidGradle/app/build.gradle` (`versionCode`, `versionName`) and a new
+entry in `bin/version_history.txt`. Everything since March 2025 still says
+2.08 (December 2026).
 All three are hosted at `https://www.rtsoft.com/dink/<file>`; the upload
 scripts use `%RT_PROJECTS%\UploadFileToRTsoftSSH.bat <file> dink` and honor
 `NO_PAUSE=1`. README.md's download table links to these exact filenames, so
@@ -512,6 +531,59 @@ don't rename anything.
 4. **Linux**: `script\BuildFlatpak.bat` (no args builds both x86_64 and
    aarch64), then `script\UploadFlatpakVersion.bat` (ships both
    `DinkSmallwoodHD-<arch>.flatpak` bundles).
+
+The store builds go out by hand (nothing here uploads them):
+
+5. **iOS**: after `TestIOS.bat` has put the source on the mac, run
+   `ssh studiomac "bash projects/proton/RTDink/script/BuildIOSRelease.sh"`.
+   It archives the `AdHoc` configuration (the project's release config),
+   exports an App Store Connect IPA to `~/rtdink_ios_release/export/` and
+   checks its signature and privacy manifest; upload it with Transporter or
+   Xcode's Organizer. The export sets the build number itself, one past the
+   latest build App Store Connect has (it gave 171 while `Info.plist` says
+   170), so `CFBundleVersion` doesn't need bumping by hand.
+   `PrivacyInfo.xcprivacy` (repo root, in the iOS project's resources) is
+   required: the binary calls `stat`/`fstat`/`lstat` and
+   `mach_absolute_time`, which Apple's "required reason" rules cover, and
+   App Store Connect refuses uploads that don't declare them. Declare any new
+   such API there.
+6. **Android**: `AndroidGradle\BuildFinalBundles.bat` (the Play bundle,
+   `app\build\outputs\bundle\release\app-release.aab`; `gradlew
+   assembleRelease` gives an APK to test with `TestAndroid.bat`). Signed with
+   the shared RTsoft key from `local.properties`. Google Play's rules as of
+   December 2026, check before uploading:
+   - Updates must target API 36 since August 31, 2026. The build targets 36
+     since December 19, 2026, which brought two Android 16 changes with it:
+     large screens ignore `screenOrientation` unless the app is a game
+     (`android:appCategory="game"` in the manifest keeps it landscape), and
+     Back no longer arrives as `KEYCODE_BACK` but through an
+     `OnBackInvokedCallback`, which proton's `SharedActivity` now registers
+     (it sends the same `VIRTUAL_KEY_BACK`; Back on the main menu quits).
+     Verified on the API 35 emulator both ways: the old key path, and the
+     callback path through a throwaway build with
+     `android:enableOnBackInvokedCallback="true"`, which makes Android 13-15
+     behave like 16. Not run on a real Android 16 device or image. AGP 8.8.2
+     warns it was tested only up to compileSdk 35 (AGP 8.12 with Gradle 8.13
+     is the first 8.x tested with 36); the build and tests pass regardless.
+     A first launch on an emulator shows Android's "Viewing full screen"
+     notice, which takes the first Back press; `adb shell settings put
+     secure immersive_mode_confirmations confirmed` marks it seen.
+   - Native libraries must be 16 KB page aligned for updates from
+     February 1, 2027. `libRTAndroidApp.so` is (`-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON`
+     in `app/build.gradle`, NDK r27); `libfmod.so` from proton's
+     `shared/android/optional_src/libs/f` (FMOD, March 2022) is not, and
+     only a newer FMOD Engine release from fmod.com fixes it. Check with
+     `llvm-readelf -lW` on the libs in the APK: every LOAD align must be
+     0x4000.
+
+Checks that caught nothing in December 2026 but are cheap: the Windows
+installer can be unpacked with 7-Zip into a scratch folder and run there
+with `dink.exe -autotest -nofocus` (tests exactly the files it installs,
+without registering an install or the .dmod association), and `dumpbin
+/dependents` on the shipped exe and DLLs shows anything missing. On the
+Mac, mount the DMG, copy the app out with `ditto` and run its binary with
+`-autotest`; `vmmap` on the running process shows SDL2 loading from
+`Contents/Frameworks`, not `~/Library/Frameworks`.
 
 The README screenshots (`doc/images/screenshot_*.png`) are copies of
 autotest output; refresh them from `script\testruns\windows\` after UI

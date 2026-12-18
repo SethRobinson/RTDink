@@ -40,6 +40,7 @@
 		5D4CA34928A8DE390071D652 /* launch_screen.png in Resources */ = {isa = PBXBuildFile; fileRef = 5D4CA34828A8DE390071D652 /* launch_screen.png */; };
 		5D4CA34B28A8DEAA0071D652 /* dink in Resources */ = {isa = PBXBuildFile; fileRef = 5D4CA34A28A8DEAA0071D652 /* dink */; };
 		5D4CA34D28A8DEC60071D652 /* dmods in Resources */ = {isa = PBXBuildFile; fileRef = 5D4CA34C28A8DEC60071D652 /* dmods */; };
+		5DA0C0DE28A8DF4C00000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5DA0C0DE28A8DF4C00000001 /* PrivacyInfo.xcprivacy */; };
 		5D4CA34F28A8DF4C0071D652 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 5D4CA34E28A8DF4C0071D652 /* LaunchScreen.storyboard */; };
 		5D51077E0FDF98DC0059E991 /* TyperComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D51077C0FDF98DC0059E991 /* TyperComponent.cpp */; };
 		5D5D2A741DC99E96002FFF23 /* iOSUtils.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5D5D2A721DC99E96002FFF23 /* iOSUtils.mm */; };
@@ -352,6 +353,7 @@
 		5D4CA34828A8DE390071D652 /* launch_screen.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = launch_screen.png; path = media/launch_screen.png; sourceTree = "<group>"; };
 		5D4CA34A28A8DEAA0071D652 /* dink */ = {isa = PBXFileReference; lastKnownFileType = folder; name = dink; path = bin/dink; sourceTree = "<group>"; };
 		5D4CA34C28A8DEC60071D652 /* dmods */ = {isa = PBXFileReference; lastKnownFileType = folder; name = dmods; path = bin/dmods; sourceTree = "<group>"; };
+		5DA0C0DE28A8DF4C00000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		5D4CA34E28A8DF4C0071D652 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		5D51077C0FDF98DC0059E991 /* TyperComponent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = TyperComponent.cpp; path = Entity/TyperComponent.cpp; sourceTree = "<group>"; };
 		5D51077D0FDF98DC0059E991 /* TyperComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TyperComponent.h; path = Entity/TyperComponent.h; sourceTree = "<group>"; };
@@ -778,6 +780,7 @@
 			isa = PBXGroup;
 			children = (
 				5D9F6EE128A8ECAE00D3F15D /* icons */,
+				5DA0C0DE28A8DF4C00000001 /* PrivacyInfo.xcprivacy */,
 				5D4CA34E28A8DF4C0071D652 /* LaunchScreen.storyboard */,
 				5D4CA34C28A8DEC60071D652 /* dmods */,
 				5D4CA34A28A8DEAA0071D652 /* dink */,
@@ -1501,6 +1504,7 @@
 				5D9F6F0728A8ECD000D3F15D /* Icon-Small-50@2x.png in Resources */,
 				5D9F6EFD28A8ECD000D3F15D /* Icon-Small-40.png in Resources */,
 				5D30623D0FD7B5FF009DE600 /* audio in Resources */,
+				5DA0C0DE28A8DF4C00000002 /* PrivacyInfo.xcprivacy in Resources */,
 				5D4CA34F28A8DF4C0071D652 /* LaunchScreen.storyboard in Resources */,
 				5D35DCBF115A5857000937BF /* MainWindow-iPad.xib in Resources */,
 				5D9F6EFA28A8ECD000D3F15D /* Icon-Small@2x.png in Resources */,

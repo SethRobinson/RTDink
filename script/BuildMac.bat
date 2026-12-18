@@ -45,10 +45,8 @@ REM Shallow clones can't reliably receive pushes; unshallow if needed
 ssh %MAC_HOST% "cd %MAC_REPO% && if [ -f .git/shallow ]; then git fetch --unshallow; fi"
 ssh %MAC_HOST% "cd %MAC_PROTON% && if [ -f .git/shallow ]; then git fetch --unshallow; fi && git pull --ff-only" >NUL 2>&1
 
-git remote get-url studiomac >NUL 2>&1
-if not errorlevel 1 goto :remote_ok
-git remote add studiomac %MAC_HOST%:%MAC_REPO%
-:remote_ok
+REM Push straight to MAC_HOST rather than a saved git remote, so a MAC_HOST override reaches git too
+set MAC_GIT_URL=%MAC_HOST%:%MAC_REPO%
 
 REM Detach HEAD on the mac so pushing to the build branch is never rejected as
 REM "branch is currently checked out"
@@ -76,7 +74,7 @@ set GIT_INDEX_FILE=
 del "%TEMP%\rtdink_mac_snapshot_index" >NUL 2>&1
 if not defined SNAP_COMMIT echo ERROR: Failed to snapshot working tree. & goto :fail
 echo [setup] Pushing working-tree snapshot %SNAP_COMMIT% to the mac...
-git push studiomac %SNAP_COMMIT%:refs/heads/%BUILD_BRANCH% --force
+git push %MAC_GIT_URL% %SNAP_COMMIT%:refs/heads/%BUILD_BRANCH% --force
 if errorlevel 1 echo ERROR: Failed to push to the mac. & goto :fail
 echo Push OK.
 echo.
@@ -84,7 +82,7 @@ goto :push_done
 
 :push_head
 echo [setup] Pushing committed HEAD to the mac (add "local" parm to include uncommitted changes)...
-git push studiomac HEAD:%BUILD_BRANCH% --force
+git push %MAC_GIT_URL% HEAD:refs/heads/%BUILD_BRANCH% --force
 if errorlevel 1 echo ERROR: Failed to push to the mac. & goto :fail
 echo Push OK.
 echo.
