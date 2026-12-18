@@ -15987,7 +15987,11 @@ void process_warp_man(void)
 
     int sprite = find_sprite(g_dglos.process_warp);
 
-    if (sprite == 0 || g_sprite[sprite].seq == 0)
+	//Wait for the warp sprite's touch animation to end (its seq goes back to 0), then fade and warp.  Once the fade
+	//has started it goes on whatever the sprite does: a repeating (brain 6) warp sprite is only at seq 0 for one
+	//frame per loop, and starting over whenever it wasn't left the screen fading forever (Quest for Dorinthia's
+	//warp machine, screen 156).  Checked by the autotest's WARP_ANIMATED.
+    if (sprite == 0 || g_sprite[sprite].seq == 0 || g_dglos.process_count > 0)
     {
         g_dglos.process_count++;
     
@@ -16031,11 +16035,76 @@ void process_warp_man(void)
             g_dglos.process_warp = 0;
         }
 
-    } else
-    {
-        g_dglos.process_count = 0;      
     }
 
+}
+
+//For the autotest's WARP_ANIMATED check: puts a warp on the current screen the way a map can, as a repeating
+//(brain 6) sprite that plays a short animation once per loop, and touches it.  The warp leads back to this
+//screen, with Dink at warpX, warpY.  Returns the map slot used, 0 (and why in error) if it couldn't.
+int AutoTestTouchAnimatedWarp(int warpX, int warpY, string &error)
+{
+	if (GetDinkGameState() != DINK_GAME_STATE_PLAYING || pmap == NULL) { error = "no game running"; return 0; }
+	if (g_dglos.process_warp != 0) { error = "a warp is already in progress"; return 0; }
+
+	//a loaded animation that plays once (ends in 0, not -1) and is short, so the sprite goes back to seq 0 often
+	int seq = 0;
+	for (int s = 1; s < C_MAX_SEQUENCES && seq == 0; s++)
+	{
+		const sequence &q = g_dglos.g_seq[s];
+		if (q.frame[1] <= 0) continue;
+		int total = 0;
+		int f = 1;
+		while (f < C_MAX_SPRITE_FRAMES - 1 && q.frame[f] > 0)
+		{
+			total += q.delay[f];
+			f++;
+		}
+		if (f < C_MAX_SPRITE_FRAMES - 1 && q.frame[f] == 0 && f >= 2 && total > 0 && total <= 1500) seq = s;
+	}
+	if (seq == 0) { error = "no short play-once animation loaded"; return 0; }
+
+	int block = 0;
+	for (int b = 99; b >= 1 && block == 0; b--)
+	{
+		if (!g_dglos.g_smallMap.sprite[b].active && find_sprite(b) == 0) block = b;
+	}
+	if (block == 0) { error = "no free map sprite slot on this screen"; return 0; }
+
+	sprite_placement &p = g_dglos.g_smallMap.sprite[block];
+	memset(&p, 0, sizeof(p));
+	p.seq = seq;
+	p.frame = 1;
+	p.brain = 6;
+	p.prop = 1; //a warp
+	p.warp_map = *pmap;
+	p.warp_x = warpX;
+	p.warp_y = warpY;
+
+	int h = add_sprite(g_sprite[1].x, g_sprite[1].y, 6, seq, 1);
+	if (h == 0) { error = "out of sprites"; return 0; }
+	g_sprite[h].sp_index = block;
+	g_sprite[h].nohit = 1;
+	//as a map sprite with timer 0 (what p.timer holds) gets: its brain runs every frame, so it sets the seq again
+	//on the frame right after the animation ends.  With the default 33 ms the old code only failed some of the time.
+	g_sprite[h].timer = 0;
+
+	special_block(block, 1); //what touching it does
+	if (g_dglos.process_warp != block) { error = "touching it didn't start a warp"; return 0; }
+	return block;
+}
+
+//True once the warp is over and Dink stands where it leads.
+bool AutoTestWarpFinished(int warpX, int warpY)
+{
+	return g_dglos.process_warp == 0 && g_sprite[1].x == warpX && g_sprite[1].y == warpY;
+}
+
+//Stops the warp sprite's animation, which lets a stuck warp finish (the old way out of the bug WARP_ANIMATED checks).
+void AutoTestStopWarpAnimation(int block)
+{
+	int h = find_sprite(block);
+	if (h > 0) g_sprite[h].brain = 0;
 }
 
 void one_time_brain(int h)

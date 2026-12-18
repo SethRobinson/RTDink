@@ -69,7 +69,7 @@ plays a throwaway DinkC test DMOD (below), deletes everything it installed
 (saves/continue state are preserved via backup+restore), writes
 `autotest/autotest_results.txt` plus `autotest_mainmenu.png` /
 `autotest_newgame.png` in the save dir, and quits.
-The results file is the authoritative pass/fail channel (`SUMMARY: PASS (12/12)`
+The results file is the authoritative pass/fail channel (`SUMMARY: PASS (13/13)`
 on the last line; the process exit code is always 0). Implementation:
 `source/AutoTester.cpp` state machine, hooked from `App::Update`/`App::Draw`;
 the two test DMODs are constants at the top of that file (browser test looks
@@ -129,6 +129,18 @@ state saved after a load never matches the one loaded. Then the other way:
 write, and loading it must leave nothing for the pass to fix (with the pass
 switched off the check fails, that was tried). A field added to
 `SanitizeLoadedState` gets a bad value in `SaveStateWithBadValues` too.
+
+`WARP_ANIMATED` (December 2026, results version 7) also runs in the new
+game, after `STATE_ROUNDTRIP`: it puts an editor warp on the screen as a
+repeating (brain 6) sprite with timer 0, touches it, and the warp must
+finish within 10 seconds (it leads back to the same screen). Warps used to
+wait for the warp sprite's seq to be 0 on every frame of the fade, and a
+brain 6 sprite is at seq 0 for one frame per loop, so the screen faded
+forever and Dink stayed frozen (Quest for Dorinthia's warp machine, screen
+156, dinknetwork forum MID=188855). `process_warp_man` now waits for seq 0
+only until the fade starts. With the default 33 ms timer the old code only
+failed some of the time, hence timer 0. On a failure the check stops the
+sprite's animation so the run can go on.
 
 Asserts: the iOS driver tests a Debug build, and an assert there stops the
 run. Nothing a file or a script can hold may reach an `assert`; turn the

@@ -802,6 +802,9 @@ bool LoadState(string const &path, bool bLoadPathsOnly);
 bool SaveState(string const &path, bool bSyncSaves = true);
 int CountBytesSanitizeLoadedStateChanges(); //for the autotest, see dink.cpp
 bool SaveStateWithBadValues(string const &path); //for the autotest, see dink.cpp
+int AutoTestTouchAnimatedWarp(int warpX, int warpY, string &error); //for the autotest's WARP_ANIMATED, see dink.cpp
+bool AutoTestWarpFinished(int warpX, int warpY);
+void AutoTestStopWarpAnimation(int block);
 bool GetDMODDirFromState(string const &path, string &dmodDirOut);
 eDinkGameState GetDinkGameState();
 void SetDinkGameState(eDinkGameState state);

@@ -49,6 +49,7 @@ enum eAutoTestStep
 	STEP_START_NEWGAME,
 	STEP_WAIT_NEWGAME,
 	STEP_SHOT_NEWGAME,
+	STEP_WARP_CHECK,
 	STEP_QUIT_GAME,
 	STEP_START_DINKC,
 	STEP_WAIT_DINKC,
@@ -72,7 +73,13 @@ const char *TEST_IMAGES = "IMAGE_FILES";
 const char *TEST_SCRIPT_TEXT = "SCRIPT_TEXT";
 const char *TEST_DIRFF = "DIR_FF";
 const char *TEST_STATE = "STATE_ROUNDTRIP";
-const int TOTAL_HEADLINE_TESTS = 12;
+const char *TEST_WARP = "WARP_ANIMATED";
+const int TOTAL_HEADLINE_TESTS = 13;
+
+//WARP_ANIMATED: where the test warp leads (on the same screen), and the map slot it uses
+const int AUTOTEST_WARP_X = 300;
+const int AUTOTEST_WARP_Y = 250;
+static int s_warpBlock = 0;
 
 const char *DINKC_LINE_PREFIX = "DINKC_TEST: ";
 
@@ -1085,7 +1092,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 6"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF
+	AppendToResults("AUTOTEST_VERSION: 7"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
@@ -1538,7 +1545,7 @@ void AutoTesterUpdate()
 			bool bStateOK = CheckStateRoundTrip(stateDetail);
 			RecordTestResult(TEST_STATE, bStateOK, stateDetail);
 
-			SetStep(STEP_QUIT_GAME);
+			SetStep(STEP_WARP_CHECK);
 			break;
 		}
 
@@ -1546,6 +1553,36 @@ void AutoTesterUpdate()
 		{
 			RecordTestResult(TEST_NEWGAME_SHOT, false, "screenshot never got written");
 			s_pendingScreenshotFile.clear();
+			SetStep(STEP_QUIT_GAME);
+		}
+		break;
+
+	case STEP_WARP_CHECK:
+
+		//an editor warp on a repeating (brain 6) sprite must finish its fade and warp, not fade forever
+		if (!s_bStepEntryDone)
+		{
+			s_bStepEntryDone = true;
+			string error;
+			s_warpBlock = AutoTestTouchAnimatedWarp(AUTOTEST_WARP_X, AUTOTEST_WARP_Y, error);
+			if (s_warpBlock == 0)
+			{
+				RecordTestResult(TEST_WARP, false, error);
+				SetStep(STEP_QUIT_GAME);
+			}
+			break;
+		}
+
+		if (AutoTestWarpFinished(AUTOTEST_WARP_X, AUTOTEST_WARP_Y))
+		{
+			RecordTestResult(TEST_WARP, true, "warped after " + toString(GetTick() - s_stepStartMS) + " ms");
+			SetStep(STEP_QUIT_GAME);
+			break;
+		}
+		if (StepTimedOut(10000))
+		{
+			RecordTestResult(TEST_WARP, false, "the warp never finished (the screen kept fading)");
+			AutoTestStopWarpAnimation(s_warpBlock); //lets it finish, so the game quits normally
 			SetStep(STEP_QUIT_GAME);
 		}
 		break;
