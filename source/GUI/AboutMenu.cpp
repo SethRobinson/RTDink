@@ -425,7 +425,7 @@ msg += \
 
 	msg = "`8`$Dink Smallwood HD`` was created by `wSeth A. Robinson`` (code), `wJustin Martin`` (graphics) and includes additional contributions from Dan Walma.\n\n"\
 		"`8The original `$Dink Smallwood`` was created by `wSeth A. Robinson`` (engine/scripting/music), `wJustin Martin`` (graphics), `wGreg Smith`` (scripting/music), and `wShawn Teal``. It also featured music by `wJoel Bakker`` and `wMitch Brink``."\
-		"\n\nSpecial thanks to `wDan Walma``, `wRobj``, `wSimonK``, `wdrone1400`` and the entire `wdinksmallwood.net`` community for their `$Dink`` creations and support over the years!"\
+		"\n\nSpecial thanks to `wDan Walma``, `wRobj``, `wSimonK``, `wdrone1400`` and the entire `wDink Network`` community for their `$Dink`` creations and support over the years!"\
 		"\n\n"\
 		"This product is less buggy thanks to:\n\n`w"\
 		"Shawn Teal\n"\
