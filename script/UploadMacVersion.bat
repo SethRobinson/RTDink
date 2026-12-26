@@ -1,28 +1,9 @@
 @echo off
 setlocal
-REM Uploads the packaged Mac DMG (made by BuildMac.bat) to rtsoft.com/dink/
-REM so it's available at https://www.rtsoft.com/dink/DinkSmallwoodHD.dmg
-REM (the link README.md's download table points at).  Honors NO_PAUSE=1.
-
-set SCRIPT_DIR=%~dp0
-cd /d "%SCRIPT_DIR%"
-
-if exist DinkSmallwoodHD.dmg goto :dmg_ok
-echo ERROR: DinkSmallwoodHD.dmg not found. Run BuildMac.bat first (full notarized build for releases).
-goto :fail
-:dmg_ok
-
-echo Uploading DinkSmallwoodHD.dmg...
-call %RT_PROJECTS%\UploadFileToRTsoftSSH.bat DinkSmallwoodHD.dmg dink
-if errorlevel 1 (
-    echo ERROR: Failed to upload DinkSmallwoodHD.dmg
-    goto :fail
-)
-
-echo Mac DMG uploaded.
+REM Uploads the DMG (made by BuildMac.bat, use the full notarized build) to rtsoft.com/dink/
+REM UploadRelease.ps1 checks the file, keeps the old one as a backup and verifies the result.
+REM Honors NO_PAUSE=1 and UPLOAD_DRYRUN=1 (shows what would happen, sends nothing).
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0UploadRelease.ps1" -LocalDir "%~dp0." -Files "DinkSmallwoodHD.dmg" -RemoteDir www/dink -PublicUrl https://www.rtsoft.com/dink
+set RESULT=%errorlevel%
 if not defined NO_PAUSE pause
-exit /b 0
-
-:fail
-if not defined NO_PAUSE pause
-exit /b 1
+exit /b %RESULT%

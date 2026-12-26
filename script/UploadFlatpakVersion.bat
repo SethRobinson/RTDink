@@ -1,21 +1,9 @@
 @echo off
 setlocal
-
-set SCRIPT_DIR=%~dp0
-
-echo Uploading Flatpak bundles...
-echo.
-
-for %%F in ("%SCRIPT_DIR%DinkSmallwoodHD-*.flatpak") do (
-    echo Uploading %%~nxF...
-    call %RT_PROJECTS%\UploadFileToRTsoftSSH.bat %%~nxF dink
-    if errorlevel 1 (
-        echo ERROR: Failed to upload %%~nxF
-        pause
-        exit /b 1
-    )
-    echo.
-)
-
-echo All bundles uploaded.
-pause
+REM Uploads both flatpak bundles (made by BuildFlatpak.bat) to rtsoft.com/dink/
+REM UploadRelease.ps1 checks the file, keeps the old one as a backup and verifies the result.
+REM Honors NO_PAUSE=1 and UPLOAD_DRYRUN=1 (shows what would happen, sends nothing).
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0UploadRelease.ps1" -LocalDir "%~dp0." -Files "DinkSmallwoodHD-x86_64.flatpak,DinkSmallwoodHD-aarch64.flatpak" -RemoteDir www/dink -PublicUrl https://www.rtsoft.com/dink
+set RESULT=%errorlevel%
+if not defined NO_PAUSE pause
+exit /b %RESULT%
