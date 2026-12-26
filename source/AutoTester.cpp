@@ -985,8 +985,17 @@ static bool WriteDinkCTestDMOD(string &errorOut)
 	string dmodDir = GetDMODRootPath() + AUTOTEST_DINKC_DMOD_DIR;
 	CreateDirectoryRecursively(GetDMODRootPath(), string(AUTOTEST_DINKC_DMOD_DIR) + "/story");
 
+	//the version as DinkC's get_client_version should report it: the digits of "V2.09" are 209
+	string clientVersion;
+	for (char c : GetApp()->GetVersionString())
+	{
+		if (c >= '0' && c <= '9') clientVersion += c;
+	}
+	string script = AUTOTEST_DINKC_START_C;
+	StringReplace(AUTOTEST_DINKC_VERSION_TOKEN, clientVersion, script);
+
 	if (!WriteTextFile(dmodDir + "/dmod.diz", AUTOTEST_DINKC_DIZ)
-		|| !WriteTextFile(dmodDir + "/story/start.c", AUTOTEST_DINKC_START_C))
+		|| !WriteTextFile(dmodDir + "/story/start.c", script.c_str()))
 	{
 		errorOut = "couldn't write the test DMOD to " + dmodDir;
 		return false;
@@ -1092,7 +1101,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 7"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED
+	AppendToResults("AUTOTEST_VERSION: 8"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);

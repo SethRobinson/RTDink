@@ -15,6 +15,8 @@
 //  To add a check: add its DinkC below (keep it self-contained, jump past
 //  the FAIL line with a goto on success) and add its name to the list.
 //  Avoid else blocks and // comments inside the script, keep it simple.
+//  AUTOTEST_DINKC_VERSION_TOKEN in the script is replaced with the app's version
+//  number (V2.09 -> 209) when the autotest writes the file.
 //  ***************************************************************
 
 #ifndef AutoTesterDinkC_h__
@@ -22,11 +24,14 @@
 
 static const char * const AUTOTEST_DINKC_DMOD_DIR = "autotest_dinkc";
 
+static const char * const AUTOTEST_DINKC_VERSION_TOKEN = "@CLIENT_VERSION@";
+
 static const char * const AUTOTEST_DINKC_CHECKS[] =
 {
 	"sound_bounds",   //out of range sound IDs/banks are ignored, not a crash
 	"debug_percent",  //% in debug() text is not treated as a format string
 	"math",
+	"client_version", //get_client_version() matches the version string (V2.09 is 209, not 208)
 	"goto_bare",      //goto without ';' must not stop at a longer label with the same prefix
 	"goto_semicolon",
 	"nested_procs",   //20 levels of nested procedure calls (deep run_script recursion, html5 stack size)
@@ -63,6 +68,14 @@ static const char * const AUTOTEST_DINKC_START_C = R"DINKC(void main( void )
   }
   debug("DINKC_TEST: FAIL math (got &a, wanted 5)");
 math_done:
+  int &ver = get_client_version();
+  if (&ver == @CLIENT_VERSION@)
+  {
+    debug("DINKC_TEST: PASS client_version");
+    goto version_done;
+  }
+  debug("DINKC_TEST: FAIL client_version (got &ver, wanted @CLIENT_VERSION@)");
+version_done:
   goto bare_target
   debug("DINKC_TEST: FAIL goto_bare (fell through)");
   goto bare_done;

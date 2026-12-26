@@ -9103,7 +9103,7 @@ pass:
 		if (compare(ev[1], (char*)"get_client_version"))
 		{
 			h = &h[strlen(ev[1])];
-			g_dglos.g_returnint = (int32)(GetApp()->GetVersion()*100);
+			g_dglos.g_returnint = (int32)(GetApp()->GetVersion()*100 + 0.5f); //rounded: 2.09f*100 is 208.99998, which used to be cut to 208
 			strcpy_safe(pLineIn, h);  
 			ugly_return(0);
 		}
