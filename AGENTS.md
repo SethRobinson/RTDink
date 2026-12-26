@@ -76,7 +76,9 @@ the two test DMODs are constants at the top of that file (browser test looks
 up "Cycles of Evil" in the live list; URL test downloads the 24K
 `abcdefgh.dmod`, plain http because the Mac build's NetHTTP has no TLS).
 
-DinkC script checks (`DINKC_SCRIPTS`, December 2026): the script lives in
+DinkC script checks (`DINKC_SCRIPTS`, December 2026; `client_version` since
+results version 8 compares `get_client_version` with the version string): the
+script lives in
 `source/AutoTesterDinkC.h` as a string, so it needs no packaging on any
 platform. The autotest writes it out as `dmods/autotest_dinkc/` (`dmod.diz` +
 `story/start.c`; the base game supplies the rest), plays it like the DMOD
@@ -422,9 +424,8 @@ have wanted.
   needs newer proton); it now points at `73c745a` (the image loader
   changes, which the autotest's `IMAGE_FILES` check needs; before that
   `74b3c05` for `PACKED_DECODE` and the reworked archive reader). The Mac
-  and iOS builds take proton from GitHub too, so until that commit is
-  pushed the flatpak build fails and `IMAGE_FILES` fails on Mac and
-  iOS. Bump the pin whenever RTDink
+  and iOS builds take proton from GitHub too (the pinned commit is there
+  since December 2026). Bump the pin whenever RTDink
   starts using newer proton, and push that proton commit first. Proton
   fixes that aren't on GitHub yet are not in the flatpak.
 - The script shows only the last 5 lines of a failed build. For the real
@@ -509,15 +510,34 @@ have wanted.
 ## Releasing ("Build all three releases of the apps and upload them")
 
 When Seth asks for this, build and upload the Windows, Mac, and Linux releases.
-Before a real release, bump the version: `source/App.cpp` (`m_version`,
-`m_versionString`), `Info.plist` (`CFBundleShortVersionString`),
-`AndroidGradle/app/build.gradle` (`versionCode`, `versionName`) and a new
-entry in `bin/version_history.txt`. Everything since March 2025 still says
-2.08 (December 2026).
-All three are hosted at `https://www.rtsoft.com/dink/<file>`; the upload
-scripts use `%RT_PROJECTS%\UploadFileToRTsoftSSH.bat <file> dink` and honor
-`NO_PAUSE=1`. README.md's download table links to these exact filenames, so
-don't rename anything.
+Before a real release, bump the version in ALL of these (2.09 was set
+December 27, 2026, not released yet):
+
+- `source/App.cpp`: `m_version` and `m_versionString` (the installer reads
+  both). The autotest's `client_version` check fails if they disagree.
+- `Info.plist`: `CFBundleShortVersionString` (iOS; the export picks the build
+  number).
+- `OSX/Info.plist`: `CFBundleShortVersionString`, and `CFBundleVersion` + 1.
+- `AndroidGradle/app/build.gradle`: `versionName`, and `versionCode` + 1.
+- `flatpak/com.rtsoft.DinkSmallwoodHD.metainfo.xml`: a new `<release>` with
+  the release date.
+- `script/versions.php`: the `windows`, `osx` and `linux` lines.
+- `bin/version_history.txt`: a new entry (Seth edits the wording).
+
+All three are hosted at `https://www.rtsoft.com/dink/<file>`. README.md's
+download table links to these exact filenames, so don't rename anything.
+
+Every upload (`script\Upload*.bat`, `html5\UploadToWebsite.bat`) goes through
+`script\UploadRelease.ps1`: the files are staged outside the web root,
+hash-checked, the live ones copied to `~/dink_release_backups/<stamp>/` on
+rtsoft.com, the new ones renamed into place and downloaded again to compare.
+It prints the commands that put the old files back. `.exe` files need a valid
+timestamped signature. All honor `NO_PAUSE=1`; `UPLOAD_DRYRUN=1` shows what
+would be sent and contacts nothing. Backups are never removed automatically.
+To test a change to it, pass `-SshTarget` and a scratch `-RemoteDir` on
+another machine, never the live folder. Don't use
+`%RT_PROJECTS%\UploadFileToRTsoftSSH.bat` for releases, it writes straight
+over the live file.
 
 1. Run the smoke tests first (`script\TestWindows.bat` etc., see Testing
    above) so you don't ship a broken build.
@@ -531,6 +551,17 @@ don't rename anything.
 4. **Linux**: `script\BuildFlatpak.bat` (no args builds both x86_64 and
    aarch64), then `script\UploadFlatpakVersion.bat` (ships both
    `DinkSmallwoodHD-<arch>.flatpak` bundles).
+
+**Last**, once all the downloads are live: `script\UploadVersionsFile.bat`
+publishes `script\versions.php` to `https://www.rtsoft.com/dink/versions.php`.
+Desktop games fetch it at startup (`CheckForNewVersion` in
+`source/GUI/MainMenu.cpp`) and offer the update when their platform's line has
+a higher version, so publishing it early sends players to the old file. The
+script refuses unless the installer, DMG and both flatpaks on the server are
+the ones in `script\`. The Linux line points at the README's download table,
+since one URL can't serve both architectures. Until 2.09 the live file still
+said 1.91 for the Mac and had no Linux line. Copy what was deployed over
+`D:\website\dink\` afterwards (its own AGENTS.md has the rules).
 
 The store builds go out by hand (nothing here uploads them):
 
@@ -593,14 +624,15 @@ changes.
 
 - Builds with Emscripten 6.0.3 from `d:\pro\emsdk` (`EMSCRIPTEN_ROOT`, set by
   proton's `base_setup.bat`). Build: `html5\build_release.bat nopause`; then
-  `html5\UploadToWebsite.bat` scp's to `rtsoft@rtsoft.com:www/web/dink/`
+  `html5\UploadToWebsite.bat` uploads to `rtsoft@rtsoft.com:www/web/dink/`
   (live at https://www.rtsoft.com/web/dink/). `BuildAndUpload.bat` chains both.
 - For automation, use `UploadToWebsite.bat nobrowser` or
   `BuildAndUpload.bat nobrowser` (also skips the final pause). The scripts
   anchor paths to their own directory and stop on build/upload failures.
   Build cleanup uses Proton's `SafeRemove.ps1`; upload overwrites only the
   named build/loader files without deleting the live loader directory, then
-  publishes the cache-busted HTML after the payloads and fixes permissions.
+  publishes the cache-busted HTML after the payloads (through
+  `script\UploadRelease.ps1`, see Releasing).
 - October 8, 2026: fresh release built with Proton `f073700` and RTDink
   `ff45273`, deployed and hash-verified at the URL above. The Emscripten
   build succeeds with two existing `-Winvalid-pp-token` warnings from the

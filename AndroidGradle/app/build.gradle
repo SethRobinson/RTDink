@@ -47,8 +47,8 @@ android {
         println 'Setting package name to '+applicationId
         minSdk 24
         targetSdk 36
-        versionCode 209
-        versionName "2.08"
+        versionCode 210
+        versionName "2.09"
 
         //testInstrumentationRunner "android.support.test.runner.AndroidJUnitRunner"
 

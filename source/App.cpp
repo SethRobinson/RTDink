@@ -363,8 +363,8 @@ App::App()
 	m_bDidPostInit = false;
 	m_bHasDMODSupport = true;
 	//for mobiles
-	m_version = 2.08f;
-	m_versionString = "V2.08";
+	m_version = 2.09f;
+	m_versionString = "V2.09";
 	m_build = 1;
 	m_bCheatsEnabled = false;
 

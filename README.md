@@ -55,4 +55,4 @@ Special thanks to the entire [dinknetwork.com](https://www.dinknetwork.com/) com
 ## Other notes
 
 * **Have a bugfix or patch?** Please submit it as a pull request! Any submission (code, media, translations, etc) must be 100% compatible with this repo's license and the PR personally checked by a human.
-* Version history is in [script/win_installer/readme.txt](script/win_installer/readme.txt).
+* Version history is in [bin/version_history.txt](bin/version_history.txt).

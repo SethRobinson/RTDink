@@ -59,6 +59,11 @@
   </content_rating>
 
   <releases>
+    <release version="2.09" date="2026-12-27">
+      <description>
+        <p>Fixes for DMOD warps, scripts, images and installing, and pixel-exact 4:3 window sizes.</p>
+      </description>
+    </release>
     <release version="2.08" date="2026-02-18">
       <description>
         <p>Linux support with Flatpak packaging, gamepad support, and resizable windows.</p>
