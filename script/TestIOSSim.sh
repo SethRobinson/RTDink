@@ -4,12 +4,14 @@
 # runs -autotest and leaves the artifacts in ~/rtdink_iostest_out/.
 # Exit 0 = SUMMARY: PASS, 1 = anything else.
 #
-# IOS_SIM_NAME picks the simulator (default "iPad (10th generation)", 4:3 like
-# the game). A simulator this script boots is shut down again at the end; one
+# IOS_SIM_NAME picks the simulator (default "iPad (A16)", 4:3 like the game). When
+# several iOS versions have it, the newest is used: iOS 27 refuses things older
+# versions let pass (it closed the app at launch in December 2026 while this test
+# ran on iOS 17 and passed). A simulator this script boots is shut down again at the end; one
 # that was already running is left alone.
 
 set -u
-SIM_NAME="${IOS_SIM_NAME:-iPad (10th generation)}"
+SIM_NAME="${IOS_SIM_NAME:-iPad (A16)}"
 BUILD_DIR="$HOME/rtdink_iossim_build"
 OUT_DIR="$HOME/rtdink_iostest_out"
 BUNDLE_ID=RTDink
@@ -28,7 +30,7 @@ if ! xcodebuild -project RTDink.xcodeproj -target RTDink -sdk iphonesimulator -c
 fi
 APP="$BUILD_DIR/Debug-iphonesimulator/RTDink.app"
 
-UDID=$(xcrun simctl list devices available | grep -F "    $SIM_NAME (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+UDID=$(xcrun simctl list devices available | grep -F "    $SIM_NAME (" | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 if [ -z "$UDID" ]; then
 	echo "ERROR: no available simulator named \"$SIM_NAME\" (set IOS_SIM_NAME)"
 	exit 1

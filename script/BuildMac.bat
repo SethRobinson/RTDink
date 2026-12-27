@@ -16,6 +16,8 @@ REM    secrets, and build output never leave this machine.
 REM    "nonotarize" skips the Apple notarization step (quick test builds).
 REM    "adhoc" signs ad-hoc instead of Developer ID (no keychain needed,
 REM            implies nonotarize; for testing the pipeline only).
+REM    A build that isn't notarized is copied back as
+REM    builds\installtest\DinkSmallwoodHD-test.dmg, never under the release name.
 set LOCAL_MODE=
 set MAC_ARGS=
 set MAC_ENV=
@@ -99,14 +101,19 @@ if errorlevel 1 echo ERROR: Mac build/package failed. & goto :fail
 echo Build OK.
 echo.
 
-echo [2/2] Copying DMG to %SCRIPT_DIR%...
-scp %MAC_HOST%:%MAC_REPO%/script/builds/mac/DinkSmallwoodHD.dmg "%SCRIPT_DIR%DinkSmallwoodHD.dmg"
+set DMG_OUT=%SCRIPT_DIR%DinkSmallwoodHD.dmg
+if not "%MAC_ARGS%"=="nonotarize" goto :copy_dmg
+set DMG_OUT=%SCRIPT_DIR%builds\installtest\DinkSmallwoodHD-test.dmg
+if not exist "%SCRIPT_DIR%builds\installtest" mkdir "%SCRIPT_DIR%builds\installtest"
+:copy_dmg
+echo [2/2] Copying DMG to %DMG_OUT%...
+scp %MAC_HOST%:%MAC_REPO%/script/builds/mac/DinkSmallwoodHD.dmg "%DMG_OUT%"
 if errorlevel 1 echo ERROR: Failed to copy DMG. & goto :fail
 
 REM ========== Summary ==========
 echo ============================================
 echo  MAC BUILD COMPLETE
-for %%F in ("%SCRIPT_DIR%DinkSmallwoodHD.dmg") do echo   DinkSmallwoodHD.dmg  (%%~zF bytes)
+for %%F in ("%DMG_OUT%") do echo   %%~fF  (%%~zF bytes)
 echo ============================================
 echo.
 echo Usage: %~nx0 [local] [nonotarize] [adhoc]

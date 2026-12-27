@@ -23,9 +23,9 @@ Project operating instructions for AI assistants working in this repository.
 table (also written to `script\testruns\testall_summary.txt`), exit 0/1:
 the unit tests (`dinkc_goto`, `dmod_cleanup`, `dmod_files` and proton's
 `archive_safety` and `image_safety` built with MSVC, plus
-`node tests/html5_loader.cjs`), then `TestWindows.bat`. Pass `mac`, `linux`,
+`node tests/html5_loader.cjs`), then `TestWindows.bat` and `TestMenus.bat`. Pass `mac`, `linux`,
 `html5`, `ios` or `all` to also run those drivers (they need their builds and
-machines, see below), `nowin` to skip the Windows game run. It never builds
+machines, see below), `nowin` to skip the Windows game runs. It never builds
 the game (TestIOS.bat aside, which builds for the simulator): build first. The `dmod_cleanup` exe only accepts a fixture path containing
 `deletion-safety`; TestAll makes a fresh one per run under
 `script\testruns\unit\fixtures\` (gitignored, never deleted by the script).
@@ -40,6 +40,80 @@ built from `source/dink/misc_util.cpp` and `FFReader.cpp` with
 of the file; add `/fsanitize=address` when changing those readers).
 Android has a driver (`TestAndroid.bat`, below); `all` doesn't include it,
 since it needs an emulator or device running first.
+
+### Install tests (`script\TestInstall*.bat`, December 2026)
+
+They install the finished package the way a player does, run it, and remove
+it again: the smoke test in the installed game, a DMOD that stays installed,
+a restart that plays and saves it, a reinstall or update that must continue
+from that save, an uninstall that must keep the player's files (desktop) and
+one that must leave nothing. All exit 0/1, honor `NO_PAUSE=1` and write
+`script\testruns\install-<platform>\install_results.txt`.
+
+- `TestInstallWindows.bat [nosign]`: the installer in `script\`, silently,
+  into the default folder. Refuses if a real Dink HD is installed. `cleanup`
+  removes what an interrupted run left. `nosign` tests the unsigned installer
+  `BuildAndPackageWindows.bat nosign` puts in `script\builds\installtest\`.
+- `TestInstallMac.bat [nonotarize]`: on the Mac in `~/rtdink_installtest` with
+  its own home folder (`CFFIXED_USER_HOME`), never `/Applications`.
+  `nonotarize` tests `script\builds\installtest\DinkSmallwoodHD-test.dmg`,
+  where `BuildMac.bat nonotarize` leaves its DMG.
+- `TestInstallLinux.bat [x86_64|aarch64]`: on glados, `HOME` is
+  `~/rtdink_installtest/home`, so the installed flatpak isn't touched
+  (aarch64 takes about 4 minutes in qemu).
+- `TestInstallAndroid.bat`: the release APK (`gradlew assembleRelease`).
+  Refuses a real device that has Dink HD on it, since it would delete its
+  saves. On an emulator it removes an existing copy without asking.
+- `TestInstallIOS.bat <UDID> [build]`: a real iPhone or iPad through
+  `devicectl`, which must be unlocked and reachable. It re-signs a copy of
+  the archived app as `com.rtsoft.RTDink.installtest` ("Dink Test"), so a
+  Dink HD on the device and its saves aren't touched. It also leaves the game
+  for the Settings app and comes back. `build` compiles the Mac's checkout
+  instead of using `BuildIOSRelease.sh`'s archive. A crash report is fetched
+  and its top frames printed. Hold the device in landscape when it starts:
+  that is how a wrong size (below) showed up, and no simulator did.
+
+On iOS and Android the autotest's screenshots fail when the picture is
+portrait. In December 2026 an iPhone in landscape drew the game squashed
+into a portrait shape while all other checks passed. Look at the pictures of
+a new platform or OS version once, a PASS doesn't say they look right.
+
+The game side is two parms that go with `-autotest` (results version 10):
+`-keepdmod` leaves the DMOD of the URL install in place (`KEPT_DMOD: <dir>`),
+and `-playdmod <dir>` does a short run (4 tests) that plays it: the first
+one saves to slot 1, a later one loads it and reports `DMOD_SAVE PASS
+(continued from the earlier save)`.
+With a player's own save in slot 1 it is loaded and left alone, `DMOD_PLAY`
+says if it runs, and `DMOD_SAVE` fails because the gold isn't the test's 4321:
+that is how to check an old save by hand. The autotest times itself with
+`TestTick()`, never `GetTick()`: loading a save sets the game clock to its
+hours of play, which made every wait time out at once (December 2026).
+
+Save slots (`save*.dat`) load across versions, state files (Continue,
+quicksave, autosave) don't: anything below `SAVE_FORMAT_VERSION` (3.3 since
+March 2025, so 2.08 and later) is refused with "Probably an older version".
+
+Batch files that call a `.ps1`: save `%~dp0` before any `shift` (it moves `%0`
+too) and test the result with `if not "%ERRORLEVEL%"=="0"`, not `if errorlevel
+1`. PowerShell returns a negative code when it can't find the script, and
+`TestInstallWindows.bat` once reported PASS that way without running.
+
+`UploadWindowsVersion`, `UploadMacVersion` and `UploadFlatpakVersion` refuse
+a file unless its install test passed with exactly that file (SHA256) and
+skipped nothing, so test builds and stale results don't count.
+
+### Menu layout test (`script\TestMenus.bat`, December 2026)
+
+Opens every menu of the built Windows version at 4:3, 16:9, iPhone and tall
+window shapes, fails if a button or label isn't completely on the screen, and
+leaves a picture of each in `script\testruns\menus\` (about a minute; `-Sizes
+1920x1080 -Menus main,about` picks). Look at the pictures after changing a
+menu, a PASS doesn't say it looks right. The options it uses are in
+`source\MenuTest.h` and work in any build: `-showmenu <name>`, `-touch`,
+`-zoomview`, `-iconsleft`, `-checklayout <ms>`, and `-winsize WxH` on Windows
+and Linux.
+`-showmenu loading` holds the screen a game shows while it loads.
+A new menu gets a name there and in `TestMenus.ps1`.
 
 ### DinkC goto regression
 
@@ -252,8 +326,8 @@ to `script\testruns\<platform>\`, which is gitignored):
 - `script\TestIOS.bat [local]` - pushes HEAD (or a working-tree snapshot) to
   the mac's `ios-test-build` branch, then `script/TestIOSSim.sh` there builds
   `RTDink.xcodeproj` for the arm64 simulator (Debug, unsigned, into
-  `~/rtdink_iossim_build`), uninstalls/reinstalls on "iPad (10th
-  generation)" (`IOS_SIM_NAME` overrides; a fresh container keeps an
+  `~/rtdink_iossim_build`), uninstalls/reinstalls on "iPad (A16)" with the
+  newest iOS that has one (`IOS_SIM_NAME` overrides; a fresh container keeps an
   earlier crashed run's DMODs from failing the install checks), launches
   with `-autotest` and collects from the app's `Documents/autotest/`. The
   untracked `iOSIcons\` and `bin\curl-ca-bundle.crt` are copied over when
@@ -320,6 +394,35 @@ does not include them.
 - NEVER `git push` unless explicitly told to push. "Commit" means commit
   locally only; committing is not permission to push.
 
+## Menus and the shape of the screen (December 2026)
+
+- The virtual screen used to be 1024x768 on every device, stretched to fit, so
+  the menus were squished on anything that isn't 4:3. Now
+  `SetupFakePrimaryScreenSizeToFit(1024, 768)` (proton, opt-in) gives it the
+  shape of the real screen, never smaller than 1024x768: 1365x768 at 16:9,
+  1670x768 on an iPhone 17 Pro, 1024x1365 on a tall window. One virtual unit
+  is as wide as it is high.
+- Place things with `source/GUI/MenuLayout.h`, not with `iPhoneMapX/Y`,
+  which grow with the screen and would stretch the spacing again: `MenuSizeX/Y`
+  for sizes, `MenuColumnX` for text and buttons (a centered column that gets
+  wider only partly, which also keeps them clear of phone cutouts),
+  `MenuBottomY` for the bottom row, `MenuExtraX/Y` for how much bigger than
+  1024x768 the screen is. At 4:3 they all give the old positions, and the
+  pictures at 1024x768 are pixel for pixel the old ones: keep it that way.
+- Art is never stretched. `CreateMenuBackground`, `CreateMenuBottomBar` and
+  `CreateMenuFire` repeat theirs mirrored to the sides and up (the fire
+  picture includes the wall behind it, so the two must stay aligned), and
+  `CreateMenuWideBar` widens only the plain middle of a list bar.
+- A menu calls `SetMenuLayout(pBG, func)`; `func` runs when the menu is made
+  and again when the window gets another shape. It moves the buttons and fills
+  scroll areas again. New menus need one, or they keep the old layout after
+  a resize or fullscreen toggle.
+- The picture of the game itself didn't change: it is 4:3 inside the window
+  (`RecomputeAspectRatio`) unless the player picks "Force screen stretching"
+  or the zoomed touch view, which fill the screen by design. The touch
+  controls hang on the bottom corners. The web page keeps its canvas at 4:3,
+  so nothing changes there.
+
 ## Building (verified July 2026)
 
 ### Windows (Release GL x64)
@@ -347,8 +450,11 @@ have wanted.
   a portable tree in `script\builds\win`.
 - Needs env vars `RT_PROJECTS` (d:\projects) and `RT_PROTON_UTIL`
   (proton\shared\win\utils), plus NSIS at `d:\projects\util\NSIS`.
-- It deletes local saves in `bin\dink` (save*.dat, quicksave, autosave,
-  continue_state.dat) as a packaging cleanup step; expected.
+- It keeps saves (save*.dat, quicksave, autosave, continue_state.dat) out of
+  the package by removing them from its staged copy; the ones in `bin\dink`
+  stay (until December 2026 it deleted those). The installer skips them too.
+- The installer and uninstaller take `/S` (silent) and the installer
+  `/D=<folder>`; `Uninstall.exe /S /DELETEUSERDATA` also removes saves and DMODs.
 - Signing (December 2026): the EV token is plugged into another PC (BRAIN), so the
   script signs through `%RT_PROJECTS%\Signing\Sign-OnBrain.ps1`, which copies the
   file there over ssh, runs sign.bat, verifies the timestamped signature and
@@ -458,9 +564,10 @@ have wanted.
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
-  needs newer proton); it now points at `73c745a` (the image loader
-  changes, which the autotest's `IMAGE_FILES` check needs; before that
-  `74b3c05` for `PACKED_DECODE` and the reworked archive reader). The Mac
+  needs newer proton); it now points at `1a90d0c`
+  (the screen that fits any shape, which the menus need; before that `73c745a`
+  for the image loader checks and `74b3c05` for `PACKED_DECODE` and the
+  reworked archive reader). The Mac
   and iOS builds take proton from GitHub too (the pinned commit is there
   since December 2026). Bump the pin whenever RTDink
   starts using newer proton, and push that proton commit first. Proton
@@ -577,7 +684,8 @@ another machine, never the live folder. Don't use
 over the live file.
 
 1. Run the smoke tests first (`script\TestWindows.bat` etc., see Testing
-   above) so you don't ship a broken build.
+   above) so you don't ship a broken build. After building a package, run
+   its `TestInstall` script: the uploads refuse a file that didn't pass.
 2. **Windows**: build `Release GL x64` with MSBuild (command below), run
    `script\BuildAndPackageWindows.bat` (packages + signs + NSIS installer),
    then `script\UploadWindowsVersion.bat`
@@ -614,7 +722,12 @@ The store builds go out by hand (nothing here uploads them):
    required: the binary calls `stat`/`fstat`/`lstat` and
    `mach_absolute_time`, which Apple's "required reason" rules cover, and
    App Store Connect refuses uploads that don't declare them. Declare any new
-   such API there.
+   such API there. Run `TestInstallIOS.bat <UDID>` on a device with the
+   newest iOS before uploading: in December 2026 iOS 27 closed the app at
+   launch (no scene life cycle, see proton's AGENTS.md "iOS build notes")
+   while the simulator test passed on iOS 17. `Info.plist` now has
+   `ProtonMainNibFile` in place of `NSMainNibFile`, so an iOS build needs a
+   proton that knows it: push proton first, the Mac takes it from GitHub.
 6. **Android**: `AndroidGradle\BuildFinalBundles.bat` (the Play bundle,
    `app\build\outputs\bundle\release\app-release.aab`; `gradlew
    assembleRelease` gives an APK to test with `TestAndroid.bat`). Signed with

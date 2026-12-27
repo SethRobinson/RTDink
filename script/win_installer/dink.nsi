@@ -6,6 +6,12 @@
 ;Include Modern UI
 
   !include "MUI.nsh"
+  !include "FileFunc.nsh"
+
+;Command line, used by ..\TestInstallWindows.bat:
+;  DinkSmallwoodHDInstaller.exe /S [/D=c:\some\dir]   installs without any questions
+;  Uninstall.exe /S                                   uninstalls, keeps saved games and DMODs
+;  Uninstall.exe /S /DELETEUSERDATA                   uninstalls and deletes those too
 
 ;--------------------------------
 ;General
@@ -116,7 +122,8 @@ SectionIn RO
    
    SetOutPath "$INSTDIR\dink\"
 
- File /r "..\..\bin\dink\"
+ ;never ship the saves of whoever builds this
+ File /r /x "save*.dat" /x "autosave*.dat" /x "quicksave.dat" /x "continue_state.dat*" /x ".DS_Store" "..\..\bin\dink\"
 
   
  
@@ -250,6 +257,9 @@ Section "Uninstall"
    RMDir /r "$INSTDIR\dink\story"
    RMDir /r "$INSTDIR\dink\tiles"
    Delete "$INSTDIR\dink\dmod.diz"
+   Delete "$INSTDIR\dink\preview.bmp"
+   ;installers before 2.09 shipped this one by accident
+   Delete "$INSTDIR\dink\.DS_Store"
    Delete "$INSTDIR\dink\dink.ini"
    Delete "$INSTDIR\dink\hard.dat"
    Delete "$INSTDIR\dink\map.dat"
@@ -260,7 +270,7 @@ Section "Uninstall"
 
 ;  RMDir /r "$INSTDIR\base"
   
-  DeleteRegKey HKCU "Software\RTSOFT\DINK\path"
+  DeleteRegValue HKCU "Software\RTSOFT\DINK" "path"
 
   DeleteRegKey /ifempty HKCU "Software\RTSOFT\DINK"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${_TITLE_}"
@@ -270,12 +280,22 @@ Section "Uninstall"
 
 ;delete user stuff too?
 
-MessageBox MB_YESNO "Would you like to also delete all saved games and installed DMOD addons?" IDNO skip_it 
+;/DELETEUSERDATA answers yes, a silent uninstall without it answers no
+${GetParameters} $R0
+ClearErrors
+${GetOptions} $R0 "/DELETEUSERDATA" $R1
+IfErrors 0 delete_it
+MessageBox MB_YESNO "Would you like to also delete all saved games and installed DMOD addons?" /SD IDNO IDNO skip_it 
+delete_it:
 ;RMDir /r "$INSTDIR\worlds"
 RMDir /r "$INSTDIR\dmods"
 RMDir /r "$INSTDIR\dink"
 Delete  "$INSTDIR\save.dat"
 skip_it:
+
+  ;goes away only if nothing is left in it. Windows won't remove a folder that is somebody's current one
+  SetOutPath "$TEMP"
+  RMDir "$INSTDIR"
 
   ;start of restore script
   

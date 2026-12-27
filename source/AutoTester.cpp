@@ -62,6 +62,9 @@ enum eAutoTestStep
 	STEP_START_DINKC,
 	STEP_WAIT_DINKC,
 	STEP_QUIT_DINKC,
+	STEP_START_PLAYDMOD,
+	STEP_WAIT_PLAYDMOD,
+	STEP_SHOT_PLAYDMOD,
 	STEP_RECOVER,
 	STEP_CLEANUP,
 	STEP_FINISH,
@@ -84,6 +87,10 @@ const char *TEST_STATE = "STATE_ROUNDTRIP";
 const char *TEST_WARP = "WARP_ANIMATED";
 const char *TEST_AUDIO = "AUDIO_PLAYBACK";
 const int TOTAL_HEADLINE_TESTS = 14;
+
+//the headline tests of the short "-playdmod <dir>" run, besides MAINMENU_SCREENSHOT and CLEANUP
+const char *TEST_DMOD_PLAY = "DMOD_PLAY";
+const char *TEST_DMOD_SAVE = "DMOD_SAVE";
 
 //WARP_ANIMATED: where the test warp leads (on the same screen), and the map slot it uses
 const int AUTOTEST_WARP_X = 300;
@@ -117,6 +124,18 @@ static string s_savedLastPath;
 //DinkC script test
 static vector<string> s_dinkcLines;   //every "DINKC_TEST: " debug() line the script printed, prefix stripped
 static bool s_bDinkCRecorded = false;
+
+//For the install tests (script/InstallTest*): "-keepdmod" leaves the DMOD installed from a URL in place, so there is
+//something to find after a restart and an uninstall.  "-playdmod <dir>" is a short run that only plays and saves that
+//DMOD; when it already has the save game an earlier run made, it continues from it and checks it's the same one.
+static bool s_bKeepDmod = false;
+static string s_keptDmodDir;
+static string s_playDmodDir;
+static bool s_bPlayDmodLoaded = false;
+const int PLAYDMOD_SAVE_SLOT = 1;
+const int PLAYDMOD_GOLD = 4321; //goes into the save, so a later run can tell it really loaded it
+extern int32 *pgold; //dink.cpp
+void save_game(int num); //dink.cpp
 
 //per-attempt scratch
 static string s_browserDmodURL;
@@ -470,10 +489,13 @@ static void EndRun()
 #endif
 }
 
+//not GetTick() alone: that can be the game's clock, which jumps when a save game with hours of play in it is loaded
+static unsigned int TestTick() { return GetTick(TIMER_SYSTEM); }
+
 static void SetStep(eAutoTestStep step)
 {
 	s_step = step;
-	s_stepStartMS = GetTick();
+	s_stepStartMS = TestTick();
 	s_condMetMS = 0;
 	s_bStepEntryDone = false;
 }
@@ -1064,14 +1086,17 @@ static void DoCleanup()
 	g_pDinkCDebugHook = NULL;
 	InitDinkPaths(GetBaseAppPath(), "dink", ""); //back to the base game, the test DMOD is about to go
 
+	int removedCount = 0;
 	for (unsigned int i = 0; i < s_installedDmodDirs.size(); i++)
 	{
+		if (s_installedDmodDirs[i] == s_keptDmodDir) continue;
 		string path = GetDMODRootPath() + s_installedDmodDirs[i];
 		if (!RemoveInstalledDMOD(GetDMODRootPath(), path, GetBaseAppPath()))
 		{
 			bCleanupOK = false;
 			detail += "couldn't delete " + path + " ";
 		}
+		else removedCount++;
 	}
 
 	RemoveFile(GetDMODRootPath() + "temp.dmod", false);
@@ -1094,28 +1119,41 @@ static void DoCleanup()
 		rename((continueFile + ".autotest_bak").c_str(), continueFile.c_str());
 	}
 
-	if (detail.empty()) detail = toString((int)s_installedDmodDirs.size()) + " test dmod(s) removed";
+	if (detail.empty())
+	{
+		detail = toString(removedCount) + " test dmod(s) removed";
+		if (!s_keptDmodDir.empty()) detail += ", kept " + s_keptDmodDir;
+	}
 	RecordTestResult(TEST_CLEANUP, bCleanupOK, detail);
 }
 
 void AutoTesterInit()
 {
 	s_bActive = true;
-	s_testStartMS = GetTick();
+	s_testStartMS = TestTick();
+
+	const vector<string> parms = GetBaseApp()->GetCommandLineParms();
+	for (size_t i = 0; i < parms.size(); i++)
+	{
+		if (ToLowerCaseString(parms[i]) == "-keepdmod") s_bKeepDmod = true;
+		if (ToLowerCaseString(parms[i]) == "-playdmod" && i + 1 < parms.size()) s_playDmodDir = parms[i + 1];
+	}
 
 	s_outDir = GetSavePath() + "autotest/";
 	CreateDirectoryRecursively(GetSavePath(), "autotest");
 
 	RemoveFile(s_outDir + "autotest_mainmenu.png", false);
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
+	RemoveFile(s_outDir + "autotest_dmod.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 9"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS, 9 AUDIO_PLAYBACK
+	AppendToResults("AUTOTEST_VERSION: 10"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS, 9 AUDIO_PLAYBACK, 10 -keepdmod and -playdmod
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
 	AppendToResults("APP_VERSION: " + GetApp()->GetVersionString());
 
+	if (s_playDmodDir.empty())
 	{
 		string bmpDetail;
 		bool bBmpOK = CheckBMPDecode(bmpDetail);
@@ -1199,7 +1237,7 @@ void AutoTesterInit()
 
 	s_baselineDmodDirs = GetDirectoriesAtPath(GetDMODRootPath());
 	s_dinkcLines.clear();
-	s_bDinkCRecorded = false;
+	s_bDinkCRecorded = !s_playDmodDir.empty(); //the short run doesn't do that test
 	g_pDinkCDebugHook = OnDinkCDebug;
 
 	LogMsg("AUTOTEST: starting, output dir is %s", s_outDir.c_str());
@@ -1212,6 +1250,19 @@ void AutoTesterOnPostDraw()
 
 	int width = GetPrimaryGLX();
 	int height = GetPrimaryGLY();
+
+#if defined(PLATFORM_IOS) || defined(PLATFORM_ANDROID)
+	//the game is landscape only there.  An iPhone held in landscape while the game started once drew it
+	//squashed into a portrait shape, and every other check passed
+	if (height > width)
+	{
+		char st[128];
+		snprintf(st, sizeof(st), "the picture is portrait, %dx%d", width, height);
+		s_screenshotError = st;
+		s_pendingScreenshotFile.clear();
+		return;
+	}
+#endif
 
 	SoftSurface s;
 	if (!s.Init(width, height, SoftSurface::SURFACE_RGBA))
@@ -1247,13 +1298,13 @@ static bool ConditionHeldFor(bool bCondition, unsigned int dwellMS)
 		s_condMetMS = 0;
 		return false;
 	}
-	if (s_condMetMS == 0) s_condMetMS = GetTick();
-	return GetTick() >= s_condMetMS + dwellMS;
+	if (s_condMetMS == 0) s_condMetMS = TestTick();
+	return TestTick() >= s_condMetMS + dwellMS;
 }
 
 static bool StepTimedOut(unsigned int timeoutMS)
 {
-	return GetTick() >= s_stepStartMS + timeoutMS;
+	return TestTick() >= s_stepStartMS + timeoutMS;
 }
 
 //AUDIO_PLAYBACK: plays one file of each kind the game uses (a wav as a sound effect, an ogg and a midi as looping music),
@@ -1348,7 +1399,7 @@ static bool UpdateAudioCheck()
 	}
 
 #ifdef PLATFORM_HTML5
-	if (GetTick() < s_stepStartMS + 2000) return false; //the output loads in the background after the click
+	if (TestTick() < s_stepStartMS + 2000) return false; //the output loads in the background after the click
 #endif
 
 	if (s_audioFile < fileCount)
@@ -1359,13 +1410,13 @@ static bool UpdateAudioCheck()
 		{
 			s_audioPeak = 0;
 			s_audioHandle = pAudio->Play(file.pName, file.bMusic, file.bMusic);
-			s_audioStartMS = GetTick();
+			s_audioStartMS = TestTick();
 			UpdateAudioPeak(); //turns the meter on
 			return false;
 		}
 
 		UpdateAudioPeak();
-		if (GetTick() < s_audioStartMS + AUDIO_CHECK_LISTEN_MS) return false;
+		if (TestTick() < s_audioStartMS + AUDIO_CHECK_LISTEN_MS) return false;
 
 		bool bOK = s_audioHandle != AUDIO_HANDLE_BLANK && pAudio->IsPlaying(s_audioHandle);
 		s_audioDetail += string(", ") + file.pName + (bOK ? " playing" : " NOT PLAYING");
@@ -1397,7 +1448,7 @@ void AutoTesterUpdate()
 	if (!s_bActive || s_step == STEP_INACTIVE || s_step == STEP_DONE) return;
 
 	//global watchdog: whatever happens, a run may never hang forever
-	if (s_step < STEP_CLEANUP && GetTick() > s_testStartMS + TIMEOUT_WATCHDOG_MS)
+	if (s_step < STEP_CLEANUP && TestTick() > s_testStartMS + TIMEOUT_WATCHDOG_MS)
 	{
 		AppendToResults("WATCHDOG: total time limit hit, jumping to cleanup");
 		SetStep(STEP_CLEANUP);
@@ -1417,6 +1468,11 @@ void AutoTesterUpdate()
 		if (StepTimedOut(TIMEOUT_DEFAULT_MS))
 		{
 			RecordTestResult(TEST_MAINMENU_SHOT, false, "timed out waiting for main menu");
+			if (!s_playDmodDir.empty())
+			{
+				SetStep(STEP_CLEANUP);
+				break;
+			}
 			StartRecovery(STEP_WAIT_MAINMENU_2); //skip ahead to the URL test path... browser needs main menu too though
 			//actually if the main menu never showed, the browser test can't run either
 			RecordTestResult(TEST_BROWSER_INSTALL, false, "main menu never appeared");
@@ -1437,7 +1493,7 @@ void AutoTesterUpdate()
 			string f = s_outDir + "autotest_mainmenu.png";
 			bool bOK = s_screenshotError.empty() && GetFileSizeBytes(f) > 0;
 			RecordTestResult(TEST_MAINMENU_SHOT, bOK, bOK ? f : s_screenshotError);
-			SetStep(STEP_AUDIO_CHECK);
+			SetStep(s_playDmodDir.empty() ? STEP_AUDIO_CHECK : STEP_START_PLAYDMOD);
 			break;
 		}
 
@@ -1445,7 +1501,7 @@ void AutoTesterUpdate()
 		{
 			RecordTestResult(TEST_MAINMENU_SHOT, false, "screenshot never got written");
 			s_pendingScreenshotFile.clear();
-			SetStep(STEP_AUDIO_CHECK);
+			SetStep(s_playDmodDir.empty() ? STEP_AUDIO_CHECK : STEP_START_PLAYDMOD);
 		}
 		break;
 
@@ -1550,6 +1606,11 @@ void AutoTesterUpdate()
 			if (!newDir.empty())
 			{
 				s_installedDmodDirs.push_back(newDir);
+				if (s_bKeepDmod && s_step == STEP_WAIT_URL_INSTALL)
+				{
+					s_keptDmodDir = newDir;
+					AppendToResults("KEPT_DMOD: " + newDir); //the install tests read this line
+				}
 				RecordTestResult(testName, true, "dir=" + newDir);
 			}
 			else
@@ -1616,7 +1677,7 @@ void AutoTesterUpdate()
 		if (s_step == STEP_RECOVER && !s_bStepEntryDone)
 		{
 			//give killed menus a moment to actually die, then create a fresh main menu if none exists
-			if (GetTick() < s_stepStartMS + 1200) break;
+			if (TestTick() < s_stepStartMS + 1200) break;
 			s_bStepEntryDone = true;
 			if (!FindMenu("MainMenu"))
 			{
@@ -1690,7 +1751,7 @@ void AutoTesterUpdate()
 		if (!s_bStepEntryDone)
 		{
 			//let the intro render something representative first
-			if (GetTick() < s_stepStartMS + 5000) break;
+			if (TestTick() < s_stepStartMS + 5000) break;
 			s_bStepEntryDone = true;
 			s_screenshotError.clear();
 			s_pendingScreenshotFile = s_outDir + "autotest_newgame.png";
@@ -1737,7 +1798,7 @@ void AutoTesterUpdate()
 
 		if (AutoTestWarpFinished(AUTOTEST_WARP_X, AUTOTEST_WARP_Y))
 		{
-			RecordTestResult(TEST_WARP, true, "warped after " + toString(GetTick() - s_stepStartMS) + " ms");
+			RecordTestResult(TEST_WARP, true, "warped after " + toString(TestTick() - s_stepStartMS) + " ms");
 			SetStep(STEP_QUIT_GAME);
 			break;
 		}
@@ -1771,6 +1832,86 @@ void AutoTesterUpdate()
 			SetStep(STEP_START_DINKC); //it can start without the menu
 		}
 		break;
+
+	case STEP_START_PLAYDMOD:
+	{
+		//what clicking a DMOD in the DMOD menu does (or picking its save game, when an earlier run left one)
+		if (s_playDmodDir.find_first_of("/\\:") != string::npos || !FileExists(GetDMODRootPath() + s_playDmodDir + "/dmod.diz"))
+		{
+			RecordTestResult(TEST_DMOD_PLAY, false, s_playDmodDir + " isn't installed in " + GetDMODRootPath());
+			SetStep(STEP_CLEANUP);
+			break;
+		}
+
+		InitDinkPaths(GetBaseAppPath(), "dink", GetDMODRootPath() + s_playDmodDir);
+		s_bPlayDmodLoaded = FileExists(g_dglo.m_savePath + "save" + toString(PLAYDMOD_SAVE_SLOT) + ".dat");
+
+		Entity *pMenu = FindMenu("MainMenu");
+		Entity *pParent = pMenu ? pMenu->GetParent() : GetGUIRoot();
+		if (pMenu)
+		{
+			DisableAllButtonsEntity(pMenu);
+			SlideScreen(pMenu, false);
+			pMenu->SetName("MainMenuDelete");
+			GetMessageManager()->CallEntityFunction(pMenu, 500, "OnDelete", NULL);
+		}
+		GameCreate(pParent, s_bPlayDmodLoaded ? PLAYDMOD_SAVE_SLOT : 0, "");
+		SetStep(STEP_WAIT_PLAYDMOD);
+		break;
+	}
+
+	case STEP_WAIT_PLAYDMOD:
+
+		if (ConditionHeldFor(GetDinkGameState() == DINK_GAME_STATE_PLAYING && g_dglo.m_curLoadState == FINISHED_LOADING, 3000))
+		{
+			SetStep(STEP_SHOT_PLAYDMOD);
+			break;
+		}
+		if (StepTimedOut(60000))
+		{
+			RecordTestResult(TEST_DMOD_PLAY, false, "game never reached playing state");
+			SetStep(STEP_QUIT_DINKC);
+		}
+		break;
+
+	case STEP_SHOT_PLAYDMOD:
+	{
+		string shotFile = s_outDir + "autotest_dmod.png";
+		if (!s_bStepEntryDone)
+		{
+			s_bStepEntryDone = true;
+			s_screenshotError.clear();
+			s_pendingScreenshotFile = shotFile;
+			break;
+		}
+		if (!s_pendingScreenshotFile.empty() && !StepTimedOut(5000)) break;
+
+		if (!s_pendingScreenshotFile.empty()) s_screenshotError = "screenshot never got written";
+		s_pendingScreenshotFile.clear();
+		bool bOK = s_screenshotError.empty() && GetFileSizeBytes(shotFile) > 0;
+		RecordTestResult(TEST_DMOD_PLAY, bOK, bOK ? s_playDmodDir + ", " + shotFile : s_screenshotError);
+
+		//DMOD_SAVE: the first run makes the save game, a later one must have continued from it
+		string saveFile = g_dglo.m_savePath + "save" + toString(PLAYDMOD_SAVE_SLOT) + ".dat";
+		if (!pgold)
+		{
+			RecordTestResult(TEST_DMOD_SAVE, false, "the DMOD has no gold variable");
+		}
+		else if (s_bPlayDmodLoaded)
+		{
+			bOK = *pgold == PLAYDMOD_GOLD;
+			RecordTestResult(TEST_DMOD_SAVE, bOK, bOK ? "continued from the earlier save" : "the earlier save has " + toString(*pgold) + " gold, wanted " + toString(PLAYDMOD_GOLD));
+		}
+		else
+		{
+			*pgold = PLAYDMOD_GOLD;
+			save_game(PLAYDMOD_SAVE_SLOT);
+			bOK = GetFileSizeBytes(saveFile) == (int)sizeof(g_dglos.g_playerInfo);
+			RecordTestResult(TEST_DMOD_SAVE, bOK, (bOK ? "saved to " : "couldn't save to ") + saveFile);
+		}
+		SetStep(STEP_QUIT_DINKC);
+		break;
+	}
 
 	case STEP_START_DINKC:
 	{

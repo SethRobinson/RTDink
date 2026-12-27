@@ -21,9 +21,15 @@ param(
     [string]$PublicUrl = '',                       # empty skips step 5
     [string]$RequireLive = '',                     # comma separated: these must already be live and match LocalDir
     [switch]$RequireSignature,                     # .exe files need a valid timestamped signature
+    [string]$InstallTests = '',                    # comma separated, one per file: folders in testruns\ whose
+                                                   # install_results.txt must be a full pass with exactly that file
     [string]$SshTarget = 'rtsoft@rtsoft.com',
     [switch]$DryRun
 )
+
+#started from PowerShell 7 (through a .bat) this gets that version's module path, and Get-FileHash isn't found
+$env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath"
+
 $ErrorActionPreference = 'Stop'
 if ($env:UPLOAD_DRYRUN) { $DryRun = $true }
 $sshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15')
@@ -60,6 +66,21 @@ try {
         }
         $items += [pscustomobject]@{ Name = $name; Local = $local; Hash = Get-LocalHash $local; Size = (Get-Item -LiteralPath $local).Length
             Staged = "$staging/f$($items.Count)"; Live = "$RemoteDir/$name"; Backup = "$backup/$name" }
+    }
+    if ($InstallTests) {
+        $tests = @($InstallTests -split ',' | ForEach-Object { $_.Trim() })
+        if ($tests.Count -ne $items.Count) { throw "$($items.Count) files but $($tests.Count) install tests." }
+        for ($i = 0; $i -lt $items.Count; $i++) {
+            $results = Join-Path $PSScriptRoot "testruns\$($tests[$i])\install_results.txt"
+            $lines = @(if (Test-Path -LiteralPath $results) { Get-Content -LiteralPath $results })
+            $problem = if (-not $lines) { 'has not been run' }
+                elseif ($lines -notcontains "PACKAGE_SHA256: $($items[$i].Hash)") { 'was run with a different build of it' }
+                elseif ($lines -match '^RESULT: .* SKIP') { 'skipped checks (a test build)' }
+                elseif ($lines -match '^RESULT: \S+ FAIL' -or -not ($lines -match '^SUMMARY: PASS')) { 'did not pass' }
+                else { '' }
+            if ($problem) { throw "The install test of $($items[$i].Name) $problem ($results). Run the TestInstall script for it." }
+        }
+        Write-Host 'Install tests: passed with exactly these files.'
     }
     Write-Host "Target: ${SshTarget}:$RemoteDir"
     $items | ForEach-Object { Write-Host ('  {0}  {1:N0} bytes  sha256 {2}' -f $_.Name, $_.Size, $_.Hash) }

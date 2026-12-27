@@ -4,7 +4,8 @@ REM ============================================================
 REM  Dink Smallwood HD - run every automated test we have
 REM
 REM  Usage: TestAll.bat [mac] [linux] [html5] [ios] [all] [nowin]
-REM    (no args)  unit tests + the Windows -autotest smoke test
+REM    (no args)  unit tests + the Windows -autotest smoke test + the
+REM               Windows menu layout test (TestMenus.bat)
 REM    mac        also TestMac.bat (needs a BuildMac.bat build and
 REM               seth logged into the mac's GUI session)
 REM    linux      also TestLinux.bat (tests the flatpak installed on
@@ -14,7 +15,7 @@ REM               html5\build_release.bat first)
 REM    ios        also TestIOS.bat (builds the committed HEAD for the iOS
 REM               simulator on the mac and runs it there)
 REM    all        mac + linux + html5 + ios
-REM    nowin      skip the Windows smoke test (unit tests still run)
+REM    nowin      skip the Windows game runs (unit tests still run)
 REM
 REM  Unit tests (no game build needed):
 REM    dinkc_goto     tests\dinkc_goto.cpp, built with MSVC
@@ -185,6 +186,14 @@ if "%RUN_WIN%"=="1" (
 	if errorlevel 1 (call :record windows_autotest FAIL "see testruns\windows\autotest_results.txt") else (call :record windows_autotest PASS "")
 ) else (
 	call :record windows_autotest SKIP "nowin"
+)
+if "%RUN_WIN%"=="1" (
+	echo.
+	echo ==== Windows menu layout test ====
+	call "%SCRIPT_DIR%TestMenus.bat"
+	if errorlevel 1 (call :record windows_menus FAIL "see testruns\menus") else (call :record windows_menus PASS "look at the pictures in testruns\menus after changing a menu")
+) else (
+	call :record windows_menus SKIP "nowin"
 )
 if "%RUN_MAC%"=="1" (
 	echo.

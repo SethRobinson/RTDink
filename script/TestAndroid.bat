@@ -13,5 +13,6 @@ REM ============================================================
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0TestAndroid.ps1" %*
 set RESULT=%ERRORLEVEL%
+if not "%RESULT%"=="0" set RESULT=1
 if not defined NO_PAUSE pause
 exit /b %RESULT%

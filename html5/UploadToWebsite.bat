@@ -19,7 +19,7 @@ REM UPLOAD_DRYRUN=1 shows what would happen and sends nothing.
 set UPLOAD_FILES=DinkFileTransfer.js,RTDink.html,index.html
 if /i not "%~2"=="htmlonly" set UPLOAD_FILES=RTDink.data,RTDink.js,RTDink.wasm,WebLoaderData/logo.png,WebLoaderData/progressLogo.Dark.png,WebLoaderData/progressLogo.Light.png,WebLoaderData/RTLoader.js,%UPLOAD_FILES%
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\script\UploadRelease.ps1" -LocalDir "%~dp0." -Files "%UPLOAD_FILES%" -RemoteDir www/web/dink -PublicUrl https://www.rtsoft.com/web/dink
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" exit /b 1
 if defined UPLOAD_DRYRUN exit /b 0
 
 REM Automation can upload without opening a visible browser.

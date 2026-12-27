@@ -7,6 +7,9 @@
 //  throwaway DMOD whose DinkC script checks engine behavior (see
 //  AutoTesterDinkC.h), clean up all residue, write
 //  autotest/autotest_results.txt and quit.
+//  Two extra parms for the install tests: -keepdmod leaves the DMOD
+//  from the URL installed, -playdmod <dir> is a short run that plays
+//  and saves an installed DMOD instead of the sequence above.
 //  See AGENTS.md for how the per-platform Test*.bat scripts use this.
 //  ***************************************************************
 
