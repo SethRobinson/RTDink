@@ -104,7 +104,14 @@ PY
 run_game() {
     local name="$1" waited=0 gone=0 fetched="$OUT/$1/autotest_results.txt"; shift
     mkdir -p "$OUT/$name"
-    ctl device process launch --device "$UDID" --timeout 60 --terminate-existing "$TEST_ID" -- "$@" > "$OUT/$name/launch.log" 2>&1 || return 1
+    if ! ctl device process launch --device "$UDID" --timeout 60 --terminate-existing "$TEST_ID" -- "$@" > "$OUT/$name/launch.log" 2>&1; then
+        # devicectl sometimes loses the new process while it closes the running copy (error 10004), once more then
+        grep -q 'error 10004' "$OUT/$name/launch.log" || return 1
+        say "  $name: devicectl lost the launched game (error 10004), launching it once more"
+        crash_report "$name"
+        sleep 5
+        ctl device process launch --device "$UDID" --timeout 60 --terminate-existing "$TEST_ID" -- "$@" >> "$OUT/$name/launch.log" 2>&1 || return 1
+    fi
     sleep 8 # the game deletes the results of the run before it when it starts
     while [ "$waited" -lt 420 ]; do
         rm -f "$fetched"
