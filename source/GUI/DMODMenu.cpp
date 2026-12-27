@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "DMODMenu.h"
 #include "MainMenu.h"
 #include "DMODInstallMenu.h"
@@ -241,7 +242,8 @@ void DMODSetupExtra(VariantList *pVList)
 
 void AddDMODBar(Entity *pParent, float &x, float &y, string title, string description, string iconFileName, float dmodSize, string dmodgamedir, int count)
 {
-	Entity *pBG = CreateOverlayEntity(pParent, dmodgamedir, ReplaceWithLargeInFileName("interface/iphone/dmod_bar.rttex"), iPhoneMapX(x), iPhoneMapY(y));
+	Entity *pBG = CreateMenuWideBar(pParent, dmodgamedir, ReplaceWithLargeInFileName("interface/iphone/dmod_bar.rttex"), MenuBarX(x), MenuSizeY(y),
+		400, 500, MenuBarExtraX());
 	
 	if (IsLargeScreen())
 	{
@@ -255,7 +257,7 @@ void AddDMODBar(Entity *pParent, float &x, float &y, string title, string descri
 	pBG->GetVar("dmodtitle")->Set(title); //save for later
 	//title
 	Entity *pTitle = CreateTextLabelEntity(pBG, "title", iPhoneMapX2X( 130) ,iPhoneMapY2X( 10), title);
-	Entity *pDescription = CreateTextBoxEntity(pBG, "descrip", iPhoneMap2X(129, 33), iPhoneMap2X(277, 53), description, 0.7f);
+	Entity *pDescription = CreateTextBoxEntity(pBG, "descrip", iPhoneMap2X(129, 33), iPhoneMap2X(277, 53)+CL_Vec2f(MenuBarExtraX(), 0), description, 0.7f);
 
 	Entity *pIcon = CreateButtonHotspot(pBG, "icon_hotspot", GetDMODBarIconOffset(), GetDMODBarIconSize(), Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH_IGNORE_DRAGGING);
 	SetTouchPaddingEntity(pIcon, CL_Rectf(0,iPhoneMapY2X(5),0,iPhoneMapY2X(5)));
@@ -280,7 +282,7 @@ if (!GetDMODStaticRootPath().empty())
 
 if (bCanDelete)
 {
-		CL_Vec2f iconPos = iPhoneMap2X(408,10);
+		CL_Vec2f iconPos = iPhoneMap2X(408,10)+CL_Vec2f(MenuBarExtraX(), 0);
 		//Entity *pIcon = CreateButtonHotspot(pBG, "delete_hotspot", iconPos,  Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH_IGNORE_DRAGGING);
 		Entity *pIcon = CreateOverlayButtonEntity(pBG, "delete_hotspot", ReplaceWithLargeInFileName("interface/iphone/dmod_delete_button.rttex"), iconPos.x, iconPos.y);
 		SetTouchPaddingEntity(pIcon, CL_Rectf(0,0,0,0));
@@ -311,7 +313,7 @@ if (bCanDelete)
 			pBG->GetVar("textfile")->Set(infoFile); //save for later
 
 			
-			CL_Vec2f iconPos = iPhoneMap2X(405,56);
+			CL_Vec2f iconPos = iPhoneMap2X(405,56)+CL_Vec2f(MenuBarExtraX(), 0);
 			Entity *pIcon = CreateOverlayButtonEntity(pBG, "view_info", ReplaceWithLargeInFileName("interface/iphone/dmod_info_button.rttex"), iconPos.x, iconPos.y);
 			SetButtonStyleEntity(pIcon,  Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH_IGNORE_DRAGGING);
 			SetTouchPaddingEntity(pIcon, CL_Rectf(0,0,0,0));
@@ -493,8 +495,8 @@ void DMODMenuAddScrollContent(Entity *pParent)
 
 	if (dmodsAdded == 0)
 	{
-		CL_Vec2f vTextBoxPos(iPhoneMapX(20),iPhoneMapY(y));
-		CL_Vec2f vTextBounds(iPhoneMapX(434), iPhoneMapY(200));
+		CL_Vec2f vTextBoxPos(MenuColumnX(20),MenuSizeY(y));
+		CL_Vec2f vTextBounds(MenuColumnSizeX(434), MenuSizeY(200));
 		string msg = "`6No add-on stories are currently installed.  Click ``Browse`6 below to get some.";
 		
 		if (!GetApp()->CanDownloadDMODS())
@@ -527,6 +529,7 @@ void OnPostIntroTransition(VariantList *pVList)
 {
 	Entity *pBG = pVList->Get(0).GetEntity();
 	DMODMenuAddScrollContent(pBG);
+	pBG->GetVar("listAdded")->Set(uint32(1));
 
 if (GetEmulatedPlatformID() == PLATFORM_ID_WEBOS)
 {
@@ -555,33 +558,35 @@ if (GetEmulatedPlatformID() == PLATFORM_ID_ANDROID)
 	pBG->sig_onRemoved.connect(&OnDMODMenuDelete);
 }
 
+static void DMODMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	MoveMenuEntity(pMenu, "Back", MenuColumnX(25), MenuBottomY(BACK_BUTTON_Y));
+	MoveMenuEntity(pMenu, "browse", MenuColumnX(170), MenuBottomY(BACK_BUTTON_Y));
+	MoveMenuEntity(pMenu, "getmore", MenuColumnX(330), MenuBottomY(BACK_BUTTON_Y));
+	MoveMenuEntity(pMenu, "scanning", GetScreenSizeXf()/2, GetScreenSizeYf()/2);
+	if (!bScreenChanged) return;
+
+	CL_Vec2f vProgress = GetMenuScrollProgress(pMenu);
+	LayoutMenuScrollArea(pMenu);
+	if (pMenu->GetVar("listAdded")->GetUINT32() == 0) return; //OnPostIntroTransition is going to do it
+
+	DMODMenuAddScrollContent(pMenu);
+	SetMenuScrollProgress(pMenu, vProgress);
+}
+
 Entity * DMODMenuCreate( Entity *pParentEnt, bool bFadeIn /*= false*/ )
 {
 	//GetMessageManager()->SendGame(MESSAGE_TYPE_PLAY_MUSIC, "audio/title.mp3", 200);
 	GetBaseApp()->ClearError();
 
-	Entity *pBG = NULL;
-	
-	if (IsLargeScreen())
-	{
-		pBG =  CreateOverlayEntity(pParentEnt, "DMODMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
-	} else
-	{
-		pBG = CreateOverlayEntity(pParentEnt, "DMODMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
-	}
+	Entity *pBG = CreateMenuBackground(pParentEnt, "DMODMenu");
 	
 	pBG->SetName("DMODMenu");
 	AddFocusIfNeeded(pBG, true, 500);
 	pBG->AddComponent(new FocusRenderComponent);
 
-	CL_Vec2f vTextAreaPos = iPhoneMap(2,10);
-	float offsetFromBottom = iPhoneMapY(42);
-	float offsetFromRight = iPhoneMapY(0);
-
-	CL_Vec2f vTextAreaBounds = (GetScreenSize()- CL_Vec2f(offsetFromRight,offsetFromBottom))-vTextAreaPos;
 	Entity *pScroll = pBG->AddEntity(new Entity("scroll"));
-	pScroll->GetVar("pos2d")->Set(vTextAreaPos);
-	pScroll->GetVar("size2d")->Set(vTextAreaBounds);
+	LayoutMenuScrollArea(pBG);
 	pScroll->AddComponent(new TouchHandlerComponent);
 
 	Entity *pLabel = CreateTextLabelEntity(pBG, "scanning", GetScreenSizeXf()/2, GetScreenSizeYf()/2, "Preparing quest list...");
@@ -599,8 +604,7 @@ Entity * DMODMenuCreate( Entity *pParentEnt, bool bFadeIn /*= false*/ )
 	//EntityComponent *pClip = pScroll->AddComponent(new RenderClipComponent);
 	//pClip->GetVar("clipMode")->Set(uint32(RenderClipComponent::CLIP_MODE_BOTTOM));
 	
-	Entity *pOverlay = CreateOverlayEntity(pBG, "", ReplaceWithDeviceNameInFileName("interface/iphone/bg_stone_overlay.rttex"), 0, GetScreenSizeYf()); 
-	SetAlignmentEntity(pOverlay, ALIGNMENT_DOWN_LEFT);
+	CreateMenuBottomBar(pBG);
 
 	//the continue button
 	Entity *pEnt;
@@ -609,7 +613,7 @@ Entity * DMODMenuCreate( Entity *pParentEnt, bool bFadeIn /*= false*/ )
 
 	eFont fontID = FONT_SMALL;
 	
-	pEnt = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(25), iPhoneMapY(BACK_BUTTON_Y), "Back", false);
+	pEnt = CreateTextButtonEntity(pBG, "Back", 0, 0, "Back", false);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&DMODMenuOnSelect);
 	SetupTextEntity(pEnt, fontID);
 	AddHotKeyToButton(pEnt, VIRTUAL_KEY_BACK);
@@ -617,16 +621,18 @@ Entity * DMODMenuCreate( Entity *pParentEnt, bool bFadeIn /*= false*/ )
 	if (GetApp()->CanDownloadDMODS())
 	{
 		
-		pEnt = CreateTextButtonEntity(pBG, "getmore", iPhoneMapX(330), iPhoneMapY(BACK_BUTTON_Y), "Install by URL", false);
+		pEnt = CreateTextButtonEntity(pBG, "getmore", 0, 0, "Install by URL", false);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&DMODMenuOnSelect);
 		SetupTextEntity(pEnt, fontID);
 
 
-		pEnt = CreateTextButtonEntity(pBG, "browse", iPhoneMapX(170), iPhoneMapY(BACK_BUTTON_Y), "Browse", false);
+		pEnt = CreateTextButtonEntity(pBG, "browse", 0, 0, "Browse", false);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&DMODMenuOnSelect);
 		SetupTextEntity(pEnt, fontID);
 
 	}
+	SetMenuLayout(pBG, DMODMenuLayout);
+
 	pBG->GetFunction("RemoveDMOD")->sig_function.connect(&DMODMenuOnRemoveDMOD);
 	pBG->GetFunction("SessionNew")->sig_function.connect(&DMODMenuOnSessionNew);
 	pBG->GetFunction("SessionContinue")->sig_function.connect(&DMODMenuOnSessionContinue);

@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "PopUpMenu.h"
 #include "Entity/EntityUtils.h"
 #include "App.h"
@@ -163,12 +164,13 @@ void PopUpCreate(Entity *pEnt, string msg, string url, string button1Action, str
 	pDarken->AddComponent(new FocusRenderComponent); 
 	pDarken->AddComponent(new FocusUpdateComponent); 
 	FadeScreen(pDarken, 0, 0.7f, 400, false); //fade the whole GUI
+	SetMenuLayout(pDarken, DarkenLayout);
 
 	//add our prompt
 	Entity *pBG = CreateOverlayEntity(pEnt, "pop_up", ReplaceWithLargeInFileName("interface/iphone/pop_up.rttex"), 0,0);
 	
 	//Ok, at this point we can check the image dimensions and center it based on the bitmap size itself
-	pBG->GetVar("pos2d")->Set( (GetScreenSize()/2) - pBG->GetVar("size2d")->GetVector2()/2);
+	SetMenuLayout(pBG, CenteredMenuLayout);
 	
 	//	pBG->AddComponent(new FocusInputComponent);
 	pBG->GetVar("finishMenuName")->Set(parentName);
@@ -222,7 +224,7 @@ void PopUpCreate(Entity *pEnt, string msg, string url, string button1Action, str
 	if (button2Label.empty())
 	{
 		//we only have one button?  Fine, center it.
-		pButton->GetVar("pos2d")->Set(iPhoneMapX(88), buttonHeight);
+		pButton->GetVar("pos2d")->Set(MenuSizeX(88), buttonHeight);
 	} else
 	{
 		pButton = CreateOverlayEntity(pBG, "button2", ReplaceWithLargeInFileName("interface/iphone/pop_up_button.rttex"), iPhoneMapY2X(180), buttonHeight);

@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "GameMenu.h"
 #include "Entity/EntityUtils.h"
 #include "MainMenu.h"
@@ -33,7 +34,7 @@ void ShowQuickMessage(string msg)
 		//	pMenu = GetEntityRoot();
 		return;
 	}
-	Entity *pEnt = CreateTextLabelEntity(pMenu, "GameMsg", GetScreenSizeXf() / 2, iPhoneMapY(100), msg);
+	Entity *pEnt = CreateTextLabelEntity(pMenu, "GameMsg", GetScreenSizeXf() / 2, MenuSizeY(100), msg);
 
 	//SetupTextEntity(pEnt, FONT_LARGE);
 	SetAlignmentEntity(pEnt, ALIGNMENT_CENTER);
@@ -52,7 +53,7 @@ void ShowQuickMessageBottom(string msg)
 	{
 		return;
 	}
-	Entity *pEnt = CreateTextLabelEntity(pMenu, "GameMsg", GetScreenSizeXf() / 2, iPhoneMapY(250), msg);
+	Entity *pEnt = CreateTextLabelEntity(pMenu, "GameMsg", GetScreenSizeXf() / 2, MenuBottomY(250), msg);
 	
 	
 	SetAlignmentEntity(pEnt, ALIGNMENT_CENTER);
@@ -294,31 +295,14 @@ void AddViewModeHotspot(Entity *pBG)
 {
 	if (!GetApp()->GetUsingTouchScreen()) return;
 
-	CL_Vec2f vBarSize = iPhoneMap(CL_Vec2f(220,35));
+	//most of the top of the screen, without the corners that have other things to touch
+	float leftSpace = MenuSizeX(GetApp()->GetIconsOnLeft() ? 100.0f : 70.0f);
+	float rightSpace = MenuSizeX(GetApp()->GetIconsOnLeft() ? 110.0f : 100.0f);
 
-	if (IsIPADSize)
-	{
-		vBarSize = iPhoneMap(CL_Vec2f(310,35));
-	}
-
-	if (GetApp()->GetIconsOnLeft())
-	{
-		vBarSize = iPhoneMap(CL_Vec2f(180,35));
-		if (IsIPADSize)
-		{
-			vBarSize = iPhoneMap(CL_Vec2f(270,35));
-		}
-	}
-
-	Entity * pButtonEntity = CreateButtonHotspot(pBG, "viewMode", iPhoneMap(CL_Vec2f(70,0)), vBarSize);
+	Entity * pButtonEntity = CreateButtonHotspot(pBG, "viewMode", CL_Vec2f(leftSpace, 0), CL_Vec2f(GetScreenSizeXf()-leftSpace-rightSpace, MenuSizeY(35)));
 	pButtonEntity->GetVar("color")->Set(MAKE_RGBA(255,0,0,0));
 	pButtonEntity->GetShared()->GetFunction("OnTouchStart")->sig_function.connect(&GameOnSelect);
 
-	if (GetApp()->GetIconsOnLeft())
-	{
-		pButtonEntity->GetVar("pos2d")->Set(iPhoneMap(CL_Vec2f(100,0)));
-
-	}
 	CL_Vec2f vPos = pButtonEntity->GetVar("pos2d")->GetVector2();
 	CL_Vec2f vSize = pButtonEntity->GetVar("size2d")->GetVector2();
 	
@@ -545,7 +529,7 @@ void BuildInventoryControls(float fadeTimeMS)
 		//add an actual selection button
 
 		Entity *pButtonEntity =  CreateOverlayButtonEntity(pBG, "select", ReplaceWithLargeInFileName("interface/iphone/button_arrow_back.rttex"), 
-			iPadMapX(864), iPadMapY(120));
+			FlipXIfNeeded(GetScreenSizeXf()-160), 120);
 		pButtonEntity->GetVar("alpha")->Set(GetApp()->GetVar("gui_transparency")->GetFloat());
 		//FadeInEntity(pButtonEntity);
 		pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&GameOnSelect);
@@ -605,7 +589,7 @@ void BuildShowingBMPControls(float fadeTimeMS)
 
 	if (!IsDesktop())
 	{
-		Entity *pLabel = CreateTextLabelEntity(pBG, "label", GetScreenSizeXf() / 2, iPhoneMapY(285), "(tap to continue)");
+		Entity *pLabel = CreateTextLabelEntity(pBG, "label", GetScreenSizeXf() / 2, MenuBottomY(285), "(tap to continue)");
 		SetAlignmentEntity(pLabel, ALIGNMENT_CENTER);
 	}
 }
@@ -647,9 +631,9 @@ void BuildControls(float fadeTimeMS)
 
 			if (IsIPADSize)
 			{
-			 iconX = FlipXIfNeeded(864);
-			 iconStartY = 120;
-			 iconSpacerY = iPhoneMapY(72);
+			 iconX = FlipXIfNeeded(GetScreenSizeXf()-160);
+			 iconStartY = 120 + MenuExtraY(); //near the thumb on a tall screen
+			 iconSpacerY = MenuSizeY(72);
 
 			} else if (IsIphone4Size) 
 			{
@@ -662,9 +646,9 @@ void BuildControls(float fadeTimeMS)
 			//adjust for fullscreen view
 			if (IsIPADSize)
 			{
-				iconX = FlipXIfNeeded(890);
-				iconStartY = 100;
-				iconSpacerY = iPhoneMapY(72);
+				iconX = FlipXIfNeeded(GetScreenSizeXf()-134);
+				iconStartY = 100 + MenuExtraY();
+				iconSpacerY = MenuSizeY(72);
 
 			}  else if (IsIphone4Size) 
 			{
@@ -825,11 +809,11 @@ void BuildControls(float fadeTimeMS)
 
 					if (IsIPADSize)
 					{
-						vArrowPos = CL_Vec2f( FlipXIfNeeded(149-30), 520+30);
+						vArrowPos = CL_Vec2f( FlipXIfNeeded(149-30), 520+30+MenuExtraY());
 						if (IsInFlingMode())
 						{
 
-							vArrowPos.y = C_FLING_JOYSTICK_Y;
+							vArrowPos.y = C_FLING_JOYSTICK_Y+MenuExtraY();
 						}
 					}
 
@@ -915,6 +899,11 @@ void BuildDialogModeControls(float fadeTimeMS)
 			vOkPos = CL_Vec2f(815+50+10,330+60+80+70);
 		}
 	}
+
+	//they were placed for a 1024x768 screen, keep them at the bottom corners
+	vUpArrowPos.y += MenuExtraY();
+	vDownArrowPos.y += MenuExtraY();
+	vOkPos += CL_Vec2f(MenuExtraX(), MenuExtraY());
 
 	if (IsInFlingMode())
 	{
@@ -1612,11 +1601,18 @@ void GameLoadPiece(VariantList *pVList)
 
 
 
+static void LoadingScreenLayout(Entity *pLoading, bool bScreenChanged)
+{
+	MoveMenuEntity(pLoading, "icon", GetScreenSizeXf()/2, GetScreenSizeYf()/2);
+	MoveMenuEntity(pLoading, "load_label", GetScreenSizeXf()/2, GetScreenSizeYf()-30);
+	MoveMenuEntity(pLoading, "bar", MenuExtraX()/2 + MenuSizeX(80), MenuBottomY(280));
+}
+
 Entity * GameCreate(Entity *pParentEnt, int gameIDToLoad, string stateToLoad, string msgToShow)
 {
 	Entity *pBG = pParentEnt->AddEntity(new Entity("GameMenu"));
 	AddFocusIfNeeded(pBG);
-	Entity *pLoading = CreateOverlayEntity(pBG, "game_loading", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0, 0);
+	Entity *pLoading = CreateMenuBackground(pBG, "game_loading");
 
 	//setup the splash too
 	string splashBmp;
@@ -1676,11 +1672,11 @@ Entity * GameCreate(Entity *pParentEnt, int gameIDToLoad, string stateToLoad, st
 	
 	Entity *pProgressBar = pLoading->AddEntity(new Entity("bar"));
 	EntityComponent *pBar = pProgressBar->AddComponent(new ProgressBarComponent);
-	pProgressBar->GetVar("pos2d")->Set(CL_Vec2f(iPhoneMapX(80),iPhoneMapY(280)));
-	pProgressBar->GetVar("size2d")->Set(CL_Vec2f(iPhoneMapX(310),iPhoneMapY(15)));
+	pProgressBar->GetVar("size2d")->Set(CL_Vec2f(MenuSizeX(310),MenuSizeY(15)));
 	pProgressBar->GetVar("color")->Set(MAKE_RGBA(200,200,0,60));
 	pBar->GetVar("interpolationTimeMS")->Set(uint32(1)); //update faster
 	pBar->GetVar("borderColor")->Set(MAKE_RGBA(200,200,0,180));
+	SetMenuLayout(pLoading, &LoadingScreenLayout);
 	pBG->GetFunction("ShowQuickTip")->sig_function.connect(&ShowQuickTip);
 	return pBG;
 }

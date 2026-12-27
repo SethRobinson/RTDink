@@ -2387,6 +2387,7 @@
     <ClCompile Include="..\source\GUI\DMODInstallMenu.cpp" />
     <ClCompile Include="..\source\GUI\DMODMenu.cpp" />
     <ClCompile Include="..\source\GUI\EnterURLMenu.cpp" />
+    <ClCompile Include="..\source\GUI\MenuLayout.cpp" />
     <ClCompile Include="..\source\GUI\ExpiredMenu.cpp" />
     <ClCompile Include="..\source\GUI\GameMenu.cpp" />
     <ClCompile Include="..\source\GUI\LoadMenu.cpp" />
@@ -2642,6 +2643,8 @@
     <ClInclude Include="..\source\GUI\DMODInstallMenu.h" />
     <ClInclude Include="..\source\GUI\DMODMenu.h" />
     <ClInclude Include="..\source\GUI\EnterURLMenu.h" />
+    <ClInclude Include="..\source\GUI\MenuLayout.h" />
+    <ClInclude Include="..\source\MenuTest.h" />
     <ClInclude Include="..\source\GUI\ExpiredMenu.h" />
     <ClInclude Include="..\source\GUI\GameMenu.h" />
     <ClInclude Include="..\source\GUI\LoadMenu.h" />

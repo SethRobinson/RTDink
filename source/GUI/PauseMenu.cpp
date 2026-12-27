@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "PauseMenu.h"
 #include "Entity/EntityUtils.h"
 #include "dink/dink.h"
@@ -406,6 +407,29 @@ void OnPauseArcadeInput(VariantList *pVList)
 	}
 }
 
+static void PauseMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	CL_Vec2f vCenter = GetScreenSize()/2;
+	pMenu->GetVar("size2d")->Set(GetScreenSize());
+
+	MoveMenuEntity(pMenu, "PauseBackdrop", vCenter.x, vCenter.y);
+	MoveMenuEntity(pMenu, "PauseTextBG", vCenter.x, vCenter.y + MenuSizeY(-30));
+	MoveMenuEntity(pMenu, "Debug", GetScreenSizeXf() - MenuSizeX(40), MenuSizeY(20));
+
+	//between the text and the edge of the screen
+	float saveX = MenuColumnX(85);
+	float loadX = MenuColumnX(395);
+	MoveMenuEntity(pMenu, "QuickSave", saveX, vCenter.y);
+	MoveMenuEntity(pMenu, "QuickLoad", loadX, vCenter.y);
+
+	//the web version has these below them
+	float y = vCenter.y + GetSize2DEntity(pMenu->GetEntityByName("QuickSave")).y/2 + 80;
+	MoveMenuEntity(pMenu, "ExportQuickSave", saveX, y);
+	MoveMenuEntity(pMenu, "ExportNormalSave", saveX, y + 80);
+	MoveMenuEntity(pMenu, "ImportQuickSave", loadX, y);
+	MoveMenuEntity(pMenu, "ImportNormalSave", loadX, y + 80);
+}
+
 Entity * PauseMenuCreate(Entity *pParentEnt)
 {
 	
@@ -423,8 +447,7 @@ Entity * PauseMenuCreate(Entity *pParentEnt)
 	
 	GetAudioManager()->Play("audio/pause_open.wav");
 
-	pBackdrop->GetVar("pos2d")->Set(GetScreenSize()/2);
-	pTextBG->GetVar("pos2d")->Set(GetScreenSize()/2+CL_Vec2f(0,iPhoneMapY(-30)));
+	pBackdrop->SetName("PauseBackdrop");
 	GetBaseApp()->SetGameTickPause(true);
 	AddFocusIfNeeded(pBG, true);
 	KillControls();
@@ -433,12 +456,12 @@ Entity * PauseMenuCreate(Entity *pParentEnt)
 
 	Entity *pButtonEntity;
 	float x = 0;
-	float y = iPhoneMapX(-70);
-	float ySpacer = iPhoneMapY(40);
+	float y = MenuSizeX(-70);
+	float ySpacer = MenuSizeY(40);
 	eFont fontID = FONT_SMALL;
 	float fontScale = 1;
 	
-		pButtonEntity = CreateTextButtonEntity(pBG, "Debug", iPhoneMapX(440), iPhoneMapY(20), "Debug tools", false);
+		pButtonEntity = CreateTextButtonEntity(pBG, "Debug", 0, 0, "Debug tools", false);
 		pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 		pButtonEntity->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
 	
@@ -447,7 +470,7 @@ Entity * PauseMenuCreate(Entity *pParentEnt)
 
 	//quick save/load buttons first
 
-	pButtonEntity = CreateOverlayButtonEntity(pBG , "QuickSave", ReplaceWithLargeInFileName("interface/iphone/button_quicksave.rttex"), iPhoneMapX(85), GetScreenSizeYf()/2); 
+	pButtonEntity = CreateOverlayButtonEntity(pBG , "QuickSave", ReplaceWithLargeInFileName("interface/iphone/button_quicksave.rttex"), 0, 0); 
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 	pButtonEntity->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
 
@@ -455,23 +478,20 @@ Entity * PauseMenuCreate(Entity *pParentEnt)
 	{
 		Entity *pButton;
 
-		CL_Vec2f vEntSize = GetSize2DEntity(pButtonEntity);
-		CL_Vec2f vEntPos = GetPos2DEntity(pButtonEntity);
 		
-		float spacer = 80;
-		pButton = CreateTextButtonEntity(pBG, "ExportQuickSave", vEntPos.x, (vEntPos.y + vEntSize.y/2) +spacer, "(Export Quicksave to file)", true);
+		pButton = CreateTextButtonEntity(pBG, "ExportQuickSave", 0, 0, "(Export Quicksave to file)", true);
 		SetAlignmentEntity(pButton, ALIGNMENT_DOWN_CENTER);
 		pButton->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 
 		//next button
-		pButton = CreateTextButtonEntity(pBG, "ExportNormalSave", vEntPos.x, (vEntPos.y + vEntSize.y / 2) + spacer+spacer, "(Export save slot to file)", true);
+		pButton = CreateTextButtonEntity(pBG, "ExportNormalSave", 0, 0, "(Export save slot to file)", true);
 		SetAlignmentEntity(pButton, ALIGNMENT_DOWN_CENTER);
 		pButton->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 
 
 	}
 	
-	pButtonEntity = CreateOverlayButtonEntity(pBG , "QuickLoad", ReplaceWithLargeInFileName("interface/iphone/button_quickload.rttex"), iPhoneMapX(395), GetScreenSizeYf()/2); 
+	pButtonEntity = CreateOverlayButtonEntity(pBG , "QuickLoad", ReplaceWithLargeInFileName("interface/iphone/button_quickload.rttex"), 0, 0); 
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 	pButtonEntity->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
 
@@ -480,18 +500,15 @@ Entity * PauseMenuCreate(Entity *pParentEnt)
 	{
 		Entity *pButton;
 
-		CL_Vec2f vEntSize = GetSize2DEntity(pButtonEntity);
-		CL_Vec2f vEntPos = GetPos2DEntity(pButtonEntity);
 
-		float spacer = 80;
-		pButton = CreateTextButtonEntity(pBG, "ImportQuickSave", vEntPos.x, (vEntPos.y + vEntSize.y / 2) + spacer, "(Import Quicksave file)", true);
+		pButton = CreateTextButtonEntity(pBG, "ImportQuickSave", 0, 0, "(Import Quicksave file)", true);
 		SetAlignmentEntity(pButton, ALIGNMENT_DOWN_CENTER);
 		pButton->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 		SetButtonStyleEntity(pButton, Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH); //to get around HTML5 rules on uploading, required because it's only
 		//allowed when initiated by a user click
 		
 		//next button
-		pButton = CreateTextButtonEntity(pBG, "ImportNormalSave", vEntPos.x, (vEntPos.y + vEntSize.y / 2) + spacer + spacer, "(Import save slot file)", true);
+		pButton = CreateTextButtonEntity(pBG, "ImportNormalSave", 0, 0, "(Import save slot file)", true);
 		SetAlignmentEntity(pButton, ALIGNMENT_DOWN_CENTER);
 		pButton->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&PauseMenuOnSelect);
 		SetButtonStyleEntity(pButton, Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH); //to get around HTML5 rules on uploading, required because it's only
@@ -569,9 +586,10 @@ Entity * PauseMenuCreate(Entity *pParentEnt)
 
 	CL_Rectf size = MeasureEntityAndChildren(pTextBG);
 	
-	size.expand(iPhoneMapY(27));
+	size.expand(MenuSizeY(27));
 	pBackdrop->GetVar("size2d")->Set(CL_Vec2f(size.get_width(), size.get_height()));
 	pBackdrop->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
+	SetMenuLayout(pBG, PauseMenuLayout);
 	FadeInEntity(pBG, true, 450);
 	return pBG;
 }

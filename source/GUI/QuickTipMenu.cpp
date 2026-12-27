@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "QuickTipMenu.h"
 #include "App.h"
 #include "Entity/EntityUtils.h"
@@ -80,6 +81,7 @@ Entity * CreateQuickTip(Entity *pParentEnt, string tipFileName, bool bRequireMov
 	pDarken->AddComponent(new FocusRenderComponent); 
 	pDarken->AddComponent(new FocusUpdateComponent); 
 	FadeScreen(pDarken, 0, 0.5, 400, false); //fade the whole GUI
+	SetMenuLayout(pDarken, DarkenLayout);
 
 	Entity *pBG = CreateOverlayEntity(GetEntityRoot()->GetEntityByName("GUI"), "QuickTipMenu", "", 0,0);
 	
@@ -94,9 +96,7 @@ Entity * CreateQuickTip(Entity *pParentEnt, string tipFileName, bool bRequireMov
 	{
 		pBG->GetVar("requireMoveMessages")->Set(uint32(1));
 	}
-	CL_Vec2f vSize = pBG->GetVar("size2d")->GetVector2();
-
-	pBG->GetVar("pos2d")->Set( (GetScreenSize()/2) - (vSize/2) );
+	SetMenuLayout(pBG, CenteredMenuLayout);
 	pBG->GetVar("gamePaused")->Set(uint32(bGamePaused != 0)); //remember this for later
 
 	string parentName = pParentEnt->GetName();

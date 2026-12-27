@@ -182,6 +182,7 @@
 		5D9F6ED828A8EC6500D3F15D /* PauseMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F6EBB28A8EC6300D3F15D /* PauseMenu.cpp */; };
 		5D9F6ED928A8EC6500D3F15D /* ReadTextMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F6EBD28A8EC6400D3F15D /* ReadTextMenu.cpp */; };
 		5D9F6EDA28A8EC6500D3F15D /* EnterURLMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F6EC128A8EC6400D3F15D /* EnterURLMenu.cpp */; };
+		3AFA0952AC94537CA43CBA5E /* MenuLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6349EC045C9551BEA66F3DD1 /* MenuLayout.cpp */; };
 		5D9F6EDB28A8EC6500D3F15D /* MainMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F6EC228A8EC6400D3F15D /* MainMenu.cpp */; };
 		5D9F6EDC28A8EC6500D3F15D /* PopUpMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F6EC828A8EC6500D3F15D /* PopUpMenu.cpp */; };
 		5D9F6EDD28A8EC6500D3F15D /* LoadMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F6ECB28A8EC6500D3F15D /* LoadMenu.cpp */; };
@@ -547,6 +548,7 @@
 		5D9F6EAF28A8EC6200D3F15D /* AboutMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = AboutMenu.cpp; path = source/GUI/AboutMenu.cpp; sourceTree = "<group>"; };
 		5D9F6EB028A8EC6200D3F15D /* ExpiredMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ExpiredMenu.h; path = source/GUI/ExpiredMenu.h; sourceTree = "<group>"; };
 		5D9F6EB128A8EC6200D3F15D /* EnterURLMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = EnterURLMenu.h; path = source/GUI/EnterURLMenu.h; sourceTree = "<group>"; };
+		778710FBA12255DA9B6FD5E8 /* MenuLayout.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = MenuLayout.h; path = source/GUI/MenuLayout.h; sourceTree = "<group>"; };
 		5D9F6EB228A8EC6200D3F15D /* DMODMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = DMODMenu.h; path = source/GUI/DMODMenu.h; sourceTree = "<group>"; };
 		5D9F6EB328A8EC6300D3F15D /* DebugMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = DebugMenu.cpp; path = source/GUI/DebugMenu.cpp; sourceTree = "<group>"; };
 		5D9F6EB428A8EC6300D3F15D /* LoadMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LoadMenu.h; path = source/GUI/LoadMenu.h; sourceTree = "<group>"; };
@@ -562,6 +564,7 @@
 		5D9F6EBE28A8EC6400D3F15D /* GameMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = GameMenu.h; path = source/GUI/GameMenu.h; sourceTree = "<group>"; };
 		5D9F6EC028A8EC6400D3F15D /* QuickTipMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = QuickTipMenu.h; path = source/GUI/QuickTipMenu.h; sourceTree = "<group>"; };
 		5D9F6EC128A8EC6400D3F15D /* EnterURLMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = EnterURLMenu.cpp; path = source/GUI/EnterURLMenu.cpp; sourceTree = "<group>"; };
+		6349EC045C9551BEA66F3DD1 /* MenuLayout.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = MenuLayout.cpp; path = source/GUI/MenuLayout.cpp; sourceTree = "<group>"; };
 		5D9F6EC228A8EC6400D3F15D /* MainMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = MainMenu.cpp; path = source/GUI/MainMenu.cpp; sourceTree = "<group>"; };
 		5D9F6EC328A8EC6400D3F15D /* BrowseMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = BrowseMenu.h; path = source/GUI/BrowseMenu.h; sourceTree = "<group>"; };
 		5D9F6EC428A8EC6400D3F15D /* PauseMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PauseMenu.h; path = source/GUI/PauseMenu.h; sourceTree = "<group>"; };
@@ -880,7 +883,9 @@
 				5D9F6EB928A8EC6300D3F15D /* DMODMenu.cpp */,
 				5D9F6EB228A8EC6200D3F15D /* DMODMenu.h */,
 				5D9F6EC128A8EC6400D3F15D /* EnterURLMenu.cpp */,
+				6349EC045C9551BEA66F3DD1 /* MenuLayout.cpp */,
 				5D9F6EB128A8EC6200D3F15D /* EnterURLMenu.h */,
+				778710FBA12255DA9B6FD5E8 /* MenuLayout.h */,
 				5D9F6ECD28A8EC6500D3F15D /* ExpiredMenu.cpp */,
 				5D9F6EB028A8EC6200D3F15D /* ExpiredMenu.h */,
 				5D9F6EB728A8EC6300D3F15D /* GameMenu.cpp */,
@@ -1645,6 +1650,7 @@
 				5D9F6EA028A8EB6400D3F15D /* JPGSurfaceLoader.cpp in Sources */,
 				5DCF795C0FD659F500AD1BCC /* UnderlineRenderComponent.cpp in Sources */,
 				5D9F6EDA28A8EC6500D3F15D /* EnterURLMenu.cpp in Sources */,
+				3AFA0952AC94537CA43CBA5E /* MenuLayout.cpp in Sources */,
 				5DCF79AB0FD68C3E00AD1BCC /* TapSequenceDetectComponent.cpp in Sources */,
 				5D0036DF0FDA1E0600A082F0 /* NetSocket.cpp in Sources */,
 				5D9F6E8028A8EB4A00D3F15D /* jdapimin.c in Sources */,

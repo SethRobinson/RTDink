@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "LogMenu.h"
 #include "Entity/EntityUtils.h"
 #include "dink/dink.h"
@@ -35,11 +36,10 @@ void LogMenuOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sent
 void LogAddScrollContent(Entity *pParent)
 {
 	pParent = pParent->GetEntityByName("scroll_child");
-	float x = iPhoneMapX(5);
 	float y = 0;
 
-	CL_Vec2f vTextBoxPos(iPhoneMapX(20),y);
-	CL_Vec2f vTextBounds(iPhoneMapX(434), iPhoneMapY(200));
+	CL_Vec2f vTextBoxPos(MenuColumnX(20),y);
+	CL_Vec2f vTextBounds(MenuColumnSizeX(434), MenuSizeY(200));
 	string msg = GetBaseApp()->GetConsole()->GetAsSingleString();
 
 	CreateTextBoxEntity(pParent, "", vTextBoxPos, vTextBounds, msg, 0.7f);
@@ -47,6 +47,19 @@ void LogAddScrollContent(Entity *pParent)
     ResizeScrollBounds(&vList);
 }
 
+
+static void LogMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	pMenu->GetVar("size2d")->Set(GetScreenSize());
+	pMenu->GetEntityByName("scroll")->GetVar("size2d")->Set(GetScreenSize()-CL_Vec2f(15, MenuSizeY(30)));
+	MoveMenuEntity(pMenu, "Back", MenuColumnX(0) + MenuSizeX(35), MenuBottomY(300));
+	if (!bScreenChanged) return;
+
+	CL_Vec2f vProgress = GetMenuScrollProgress(pMenu);
+	pMenu->GetEntityByName("scroll_child")->RemoveAllEntities();
+	LogAddScrollContent(pMenu);
+	SetMenuScrollProgress(pMenu, vProgress);
+}
 
 Entity * LogMenuCreate(Entity *pParentEnt)
 {
@@ -59,12 +72,7 @@ Entity * LogMenuCreate(Entity *pParentEnt)
 
 	//setup a scrolling window
 
-	CL_Vec2f vTextAreaPos = CL_Vec2f(0,0);
-	float offsetFromBottom = iPhoneMapY(30);
-
-	CL_Vec2f vTextAreaBounds = GetScreenSize()-CL_Vec2f(15,offsetFromBottom);
 	Entity *pScroll = pBG->AddEntity(new Entity("scroll"));
-	pScroll->GetVar("size2d")->Set(vTextAreaBounds);
 	pScroll->AddComponent(new TouchHandlerComponent);
 
 	EntityComponent *pFilter = pScroll->AddComponent(new FilterInputComponent);
@@ -81,15 +89,17 @@ Entity * LogMenuCreate(Entity *pParentEnt)
 	//Entity *pOverlay = CreateOverlayEntity(pBG, "", ReplaceWithDeviceNameInFileName("interface/iphone/bg_stone_overlay.rttex"), 0, GetScreenSizeYf()); 
 	//SetAlignmentEntity(pOverlay, ALIGNMENT_DOWN_LEFT);
 
+	SetMenuLayout(pBG, LogMenuLayout);
 	LogAddScrollContent(pBG);
 
     VariantList vList(CL_Vec2f(0.0f, 1.0f));
 	pScrollComp->GetFunction("SetProgress")->sig_function(&vList); //scroll to the end
 
-	pButtonEntity = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(35), iPhoneMapY(300), "CONTINUE", false);
+	pButtonEntity = CreateTextButtonEntity(pBG, "Back", 0, 0, "CONTINUE", false);
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&LogMenuOnSelect);
 	pButtonEntity->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
 	AddHotKeyToButton(pButtonEntity, VIRTUAL_KEY_BACK);
+	LogMenuLayout(pBG, false); //for the button
 
 	FadeInEntity(pBG, true);
 	return pBG;

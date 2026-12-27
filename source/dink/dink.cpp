@@ -14014,7 +14014,9 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 
 	//Also, some weirdness with ConvertFakeScreenRectToReal that I worked around, uhh... this whole function sucks ballz and will be horrible to debug, sorry
 
-	rtRect clipRectFullScreen(0, 0, 1024, 768);
+	const int screenX = GetScreenSizeX();
+	const int screenY = GetScreenSizeY();
+	rtRect clipRectFullScreen(0, 0, screenX, screenY);
 	rtRectf nativeClipRectFullScreen = ConvertFakeScreenRectToReal(clipRectFullScreen, (float)g_dglo.m_aspectRatioModX, (float)g_dglo.m_aspectRatioModY);
 	float rawGLOffsetX = (GetPrimaryGLX() - nativeClipRectFullScreen.GetWidth()) / 2;
 	float rawGLOffsetY = (GetPrimaryGLY() - nativeClipRectFullScreen.GetHeight()) / 2;
@@ -14030,7 +14032,7 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 	float widthOfBar = (percentOfGameAreaThatIsSideBar * fullscreenWidthX);
 
 	//left bar
-	rtRect clipRect(0, 0, (int)g_dglo.m_nativeGameArea.left, 768);
+	rtRect clipRect(0, 0, (int)g_dglo.m_nativeGameArea.left, screenY);
 	rtRectf nativeClipRectLeft = ConvertFakeScreenRectToReal(clipRect);
 	nativeClipRectLeft.left += rawGLOffsetX;
 	nativeClipRectLeft.right = rawGLOffsetX + widthOfBar;
@@ -14044,7 +14046,7 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 
 	{
 		//right bar
-		rtRect clipRect((int)g_dglo.m_nativeGameArea.right, 0, 1024, 768);
+		rtRect clipRect((int)g_dglo.m_nativeGameArea.right, 0, screenX, screenY);
 		rtRectf nativeClipRect = ConvertFakeScreenRectToReal(clipRect, (float)g_dglo.m_aspectRatioModX, (float)g_dglo.m_aspectRatioModY);
 			
 		nativeClipRect.right = rawGLOffsetX + fullscreenWidthX;
@@ -14060,7 +14062,7 @@ void UpdateInterfaceWithoutTransitionAndThinking() //transition
 
 	//bottom bar
 	{
-		rtRect clipRect(0, (int)g_dglo.m_nativeGameArea.bottom, 1024, 768);
+		rtRect clipRect(0, (int)g_dglo.m_nativeGameArea.bottom, screenX, screenY);
 		rtRectf nativeClipRect = ConvertFakeScreenRectToReal(clipRect);
 
 		nativeClipRect.left += rawGLOffsetX;
@@ -18545,7 +18547,7 @@ void DinkGlobals::SetView( eView view )
 	if (IsLargeScreen())
 	{
 		g_dglo.m_fontSize = 0.88f;
-		g_dglo.m_fontSize *= (C_DINK_SCREENSIZE_X/GetScreenSizeXf());
+		g_dglo.m_fontSize *= (C_DINK_SCREENSIZE_X/1024.0f); //not the screen width: the game area doesn't get wider with it
 	}
 
 }

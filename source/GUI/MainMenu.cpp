@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "MainMenu.h"
 #include "Entity/EntityUtils.h"
 #include "DebugMenu.h"
@@ -65,7 +66,7 @@ Entity * VersionShowScoreMessage(Entity *pMenu, string msg)
 	}
 	else
 	{
-		pInfo = CreateTextLabelEntity(pMenu, "Info", iPhoneMapX(170), iPhoneMapY(220), msg);
+		pInfo = CreateTextLabelEntity(pMenu, "Info", MenuExtraX()/2 + MenuSizeX(170), MenuExtraY()/2 + MenuSizeY(220), msg);
 	}
 
 	return pInfo;
@@ -588,14 +589,46 @@ void WaitForSync(Entity *pMenu)
 
 }
 
+static void PlaceMainMenuButton(Entity *pMenu, const string &name, float x, float y)
+{
+	//On a wide screen the columns move apart, on a tall one the rows move down.  The buttons keep their size.
+	float spread = 1.0f + rt_min(0.35f, (MenuExtraX()/C_MENU_SCREEN_X)*0.55f);
+	const float halfWidth = 128; //of a typical button.  The same for all of them, so a column stays lined up
+	float left = GetScreenSizeXf()/2 + (x + halfWidth - C_MENU_SCREEN_X/2)*spread - halfWidth;
+
+	MoveMenuEntity(pMenu, name, (float)(int)left, y + (float)(int)(MenuExtraY()*0.45f));
+}
+
+static void PlaceMainMenuButtons(Entity *pMenu)
+{
+	//positions on a 1024x768 screen
+	PlaceMainMenuButton(pMenu, "New", 0, 468);
+	PlaceMainMenuButton(pMenu, "Load", 256, 468);
+	PlaceMainMenuButton(pMenu, "Continue", 525, 468);
+	PlaceMainMenuButton(pMenu, "Quit", 825, 473);
+	PlaceMainMenuButton(pMenu, "rtsoftlogo", 830, 370);
+	PlaceMainMenuButton(pMenu, "Add-ons", 13, 565);
+	PlaceMainMenuButton(pMenu, "About", 525, 565);
+	PlaceMainMenuButton(pMenu, "Options", 748, 565);
+}
+
+static void MainMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	PlaceMainMenuButtons(pMenu);
+	MoveMenuEntity(pMenu, "dinklogo", (float)(int)(MenuExtraX()/2), (float)(int)(MenuExtraY()*0.25f));
+	if (!bScreenChanged) return;
+
+	MoveMenuEntity(pMenu, "Info", MenuExtraX()/2 + MenuSizeX(170), MenuExtraY()/2 + MenuSizeY(220));
+	MoveMenuEntity(pMenu, "text", GetScreenSizeXf()/2, GetScreenSizeYf()-20); //beta label
+}
+
 Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 {
 	CheckForImportedSavedGames();
 
-	Entity *pBG = CreateOverlayEntity(pParentEnt, "MainMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
+	Entity *pBG = CreateMenuBackground(pParentEnt, "MainMenu");
 	
-	OverlayRenderComponent *pOverlay = (OverlayRenderComponent*) pBG->GetComponentByName("OverlayRender");
-	if (!pOverlay->GetSurfaceAnim())
+	if (pBG->GetVar("size2d")->GetVector2().x == 0)
 	{
 
 		LogMsg("Can't find media.  If running from Visual Studio, make sure you set the active dir to ../bin first!");
@@ -613,50 +646,6 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 	pBG->GetFunction("CancelLast")->sig_function.connect(&MainMenuCancelLast);
 
 	Entity *pButtonEntity;
-	float x = 50;
-	float yStart = 200;
-	float y = yStart;
-	float ySpacer = 55;
-	eFont fontID = FONT_LARGE;
-	float fontScale = 1;
-	float fireAnimY = 240;
-	CL_Vec2f vRtsoftLogoPt = CL_Vec2f(402, 149);
-
-	CL_Vec2f vNewButPt = CL_Vec2f(26, 199);
-	CL_Vec2f vLoadButPt = CL_Vec2f(135, 199);
-	CL_Vec2f vAddonButPt = CL_Vec2f(26, 245);
-	CL_Vec2f vContinueButPt = CL_Vec2f(246, 198);
-
-	CL_Vec2f vAboutButPt = CL_Vec2f(251, 245);
-
-	CL_Vec2f vOptionsButPt = CL_Vec2f(360, 246);
-	CL_Vec2f vQuitButPt = CL_Vec2f(825, 473);
-
-	if (IsIPADSize)
-	{
-		vNewButPt = CL_Vec2f(0, 468);
-		vLoadButPt = CL_Vec2f(256, 468);
-		fireAnimY = GetScreenSizeYf()-256;
-		vRtsoftLogoPt = CL_Vec2f(830, 370);
-	
-		vAddonButPt = CL_Vec2f(13, 565);
-		vContinueButPt = CL_Vec2f(525, 468);
-		vAboutButPt = CL_Vec2f(525, 565);
-		vOptionsButPt = CL_Vec2f(748, 565);
-	} else if (IsIphone4Size)
-	{
-		vNewButPt = CL_Vec2f(66, 364);
-		vLoadButPt = CL_Vec2f(277, 362);
-		fireAnimY = GetScreenSizeYf()-160;
-		vRtsoftLogoPt = CL_Vec2f(775, 262);
-
-		vAddonButPt = CL_Vec2f(67, 453);
-		vContinueButPt = CL_Vec2f(498, 364 );
-		vAboutButPt = CL_Vec2f(512, 454);
-		vOptionsButPt = CL_Vec2f(716, 455);
-	}
-	
-
 #ifdef RT_IS_BETA
 	Entity *pText = CreateTextLabelEntity(pBG, "text", GetScreenSizeXf()/2, GetScreenSizeYf()-20, 
 		"`wBeta Version("+GetApp()->GetVersionString()+")");
@@ -676,6 +665,7 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 	{
 		g_bDidVersionCheck = true;
 		CheckForNewVersion(pBG);
+		SetMenuLayout(pBG, MainMenuLayout);
 		return pBG;
 	}
 
@@ -684,6 +674,7 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 	if (!g_bDidVersionCheck && IsStillLoadingPersistentData() )
 	{
 		WaitForSync(pBG);
+		SetMenuLayout(pBG, MainMenuLayout);
 		return pBG;
 	}
 
@@ -691,9 +682,8 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 
 	Entity *pEntDinkLogo = CreateOverlayEntity(pBG, "dinklogo", ReplaceWithDeviceNameInFileName("interface/iphone/logo_dink.rttex"), 0, 0);
 
-	pButtonEntity = CreateOverlayEntity(pBG, "flameAnim", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_anim_fire.rttex"), 0, fireAnimY);
-	SetupAnimEntity(pButtonEntity, 1, 4, 0, 0);
-	AnimateEntity(pButtonEntity, 0, 3, 125, InterpolateComponent::ON_FINISH_REPEAT, 0);
+	CreateMenuFire(pBG, "flameAnim");
+	SetMenuLayout(pBG, MainMenuLayout); //places the logo, the buttons don't exist yet
 
 	//for android, so the back key (or escape on windows/OSX) will quit out of the game
 	EntityComponent *pComp = pBG->AddComponent(new CustomInputComponent);
@@ -766,28 +756,24 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 			}
 
 			ZoomToPositionFromThisOffsetEntity(pEntDinkLogo, CL_Vec2f(0, -300), 2000, INTERPOLATE_EASE_TO, 5);
-			pButtonEntity = CreateOverlayButtonEntity(pBG, "New", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_new.rttex"), vNewButPt.x, vNewButPt.y); 
+			pButtonEntity = CreateOverlayButtonEntity(pBG, "New", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_new.rttex"), 0, 0); 
 			pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
 			SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0,0,0,0));
 			if (bDoSlowIntro)
 				FadeInEntity(pButtonEntity, false, 500, 100);
-
-			//SetupTextEntity(pButtonEntity, fontID, fontScale);
-			pButtonEntity = CreateOverlayButtonEntity(pBG, "Add-ons", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_addon10.rttex"), vAddonButPt.x, vAddonButPt.y); 
+			pButtonEntity = CreateOverlayButtonEntity(pBG, "Add-ons", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_addon10.rttex"), 0, 0); 
 			pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
-			//SetupTextEntity(pButtonEntity, fontID, fontScale);
 			SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0,0,0,0));
 			if (bDoSlowIntro)
 				FadeInEntity(pButtonEntity, false, 500, 1000);
 		
-			pButtonEntity = CreateOverlayButtonEntity(pBG, "Load", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_load.rttex"), vLoadButPt.x, vLoadButPt.y); 
+			pButtonEntity = CreateOverlayButtonEntity(pBG, "Load", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_load.rttex"), 0, 0); 
 			pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
-			//SetupTextEntity(pButtonEntity, fontID, fontScale);
 			SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0,0,0,0));
 			if (bDoSlowIntro)
 				FadeInEntity(pButtonEntity, false, 500, 400);
 
-			pButtonEntity = CreateOverlayButtonEntity(pBG, "Continue", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_continue.rttex"), vContinueButPt.x, vContinueButPt.y); 
+			pButtonEntity = CreateOverlayButtonEntity(pBG, "Continue", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_continue.rttex"), 0, 0); 
 			pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
 			SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0,0,0,0));
 			if (bDoSlowIntro)
@@ -799,13 +785,13 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 				DisableAllButtonsEntity(pButtonEntity, false);
 			}
 
-			pButtonEntity = CreateOverlayButtonEntity(pBG, "About", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_about.rttex"), vAboutButPt.x, vAboutButPt.y); 
+			pButtonEntity = CreateOverlayButtonEntity(pBG, "About", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_about.rttex"), 0, 0); 
 			pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
 			SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0,0,0,0));
 			if (bDoSlowIntro)
 				FadeInEntity(pButtonEntity, false, 500, 1300);
 
-			pButtonEntity = CreateOverlayButtonEntity(pBG, "Options", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_options.rttex"), vOptionsButPt.x, vOptionsButPt.y); 
+			pButtonEntity = CreateOverlayButtonEntity(pBG, "Options", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_options.rttex"), 0, 0); 
 			pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
 			SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0,0,0,0));
 			if (bDoSlowIntro)
@@ -813,7 +799,7 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 		
 			if (GetEmulatedPlatformID() == PLATFORM_ID_WINDOWS)
 			{
-				pButtonEntity = CreateOverlayButtonEntity(pBG, "Quit", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_quit.rttex"), vQuitButPt.x, vQuitButPt.y);
+				pButtonEntity = CreateOverlayButtonEntity(pBG, "Quit", ReplaceWithDeviceNameInFileName("interface/iphone/main_but_quit.rttex"), 0, 0);
 				pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
 				SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0, 0, 0, 0));
 				if (bDoSlowIntro)
@@ -822,16 +808,16 @@ Entity * MainMenuCreate( Entity *pParentEnt, bool bFadeIn )
 			else
 			{
 				//show rtsoft logo instead, where the quit button would have been
-				pButtonEntity = CreateOverlayButtonEntity(pBG, "rtsoftlogo", ReplaceWithDeviceNameInFileName("interface/iphone/logo_rtsoft.rttex"), vRtsoftLogoPt.x, vRtsoftLogoPt.y);
+				pButtonEntity = CreateOverlayButtonEntity(pBG, "rtsoftlogo", ReplaceWithDeviceNameInFileName("interface/iphone/logo_rtsoft.rttex"), 0, 0);
 				SetTouchPaddingEntity(pButtonEntity, CL_Rectf(0, 0, 0, -10)); //no padding, it overlaps other buttons..
 				pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);
 				if (bDoSlowIntro)
 					FadeInEntity(pButtonEntity, false, 300, 1000);
 			}
 
+			PlaceMainMenuButtons(pBG);
+
 			DestroyUnusedTextures();
-
-
 
 	//pButtonEntity = CreateTextButtonEntity(pBG, "Debug", x, y, "Debug and MP3 Music"); y += ySpacer;
 	//pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&MainMenuOnSelect);

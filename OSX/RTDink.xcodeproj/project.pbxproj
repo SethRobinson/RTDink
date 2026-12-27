@@ -206,6 +206,7 @@
 		5D70C16012B72C0900A1AB17 /* LogMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D70C13912B72C0900A1AB17 /* LogMenu.cpp */; };
 		5D70C16112B72C0900A1AB17 /* PauseMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D70C13B12B72C0900A1AB17 /* PauseMenu.cpp */; };
 		5D70C16212B72C0900A1AB17 /* EnterURLMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D70C13D12B72C0900A1AB17 /* EnterURLMenu.cpp */; };
+		EE741AFAFF9952E0ACB14E92 /* MenuLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 78C3514519435171828F9A94 /* MenuLayout.cpp */; };
 		5D70C16312B72C0900A1AB17 /* PopUpMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D70C13F12B72C0900A1AB17 /* PopUpMenu.cpp */; };
 		5D70C16412B72C0900A1AB17 /* DMODMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D70C14112B72C0900A1AB17 /* DMODMenu.cpp */; };
 		5D70C16512B72C0900A1AB17 /* DMODInstallMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D70C14312B72C0900A1AB17 /* DMODInstallMenu.cpp */; };
@@ -585,7 +586,9 @@
 		5D70C13B12B72C0900A1AB17 /* PauseMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PauseMenu.cpp; path = ../source/GUI/PauseMenu.cpp; sourceTree = SOURCE_ROOT; };
 		5D70C13C12B72C0900A1AB17 /* PauseMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PauseMenu.h; path = ../source/GUI/PauseMenu.h; sourceTree = SOURCE_ROOT; };
 		5D70C13D12B72C0900A1AB17 /* EnterURLMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = EnterURLMenu.cpp; path = ../source/GUI/EnterURLMenu.cpp; sourceTree = SOURCE_ROOT; };
+		78C3514519435171828F9A94 /* MenuLayout.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = MenuLayout.cpp; path = ../source/GUI/MenuLayout.cpp; sourceTree = SOURCE_ROOT; };
 		5D70C13E12B72C0900A1AB17 /* EnterURLMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = EnterURLMenu.h; path = ../source/GUI/EnterURLMenu.h; sourceTree = SOURCE_ROOT; };
+		9B6C3BE91E6E525BB9BDE8B6 /* MenuLayout.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = MenuLayout.h; path = ../source/GUI/MenuLayout.h; sourceTree = SOURCE_ROOT; };
 		5D70C13F12B72C0900A1AB17 /* PopUpMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PopUpMenu.cpp; path = ../source/GUI/PopUpMenu.cpp; sourceTree = SOURCE_ROOT; };
 		5D70C14012B72C0900A1AB17 /* PopUpMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PopUpMenu.h; path = ../source/GUI/PopUpMenu.h; sourceTree = SOURCE_ROOT; };
 		5D70C14112B72C0900A1AB17 /* DMODMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = DMODMenu.cpp; path = ../source/GUI/DMODMenu.cpp; sourceTree = SOURCE_ROOT; };
@@ -1247,7 +1250,9 @@
 				5D70C13B12B72C0900A1AB17 /* PauseMenu.cpp */,
 				5D70C13C12B72C0900A1AB17 /* PauseMenu.h */,
 				5D70C13D12B72C0900A1AB17 /* EnterURLMenu.cpp */,
+				78C3514519435171828F9A94 /* MenuLayout.cpp */,
 				5D70C13E12B72C0900A1AB17 /* EnterURLMenu.h */,
+				9B6C3BE91E6E525BB9BDE8B6 /* MenuLayout.h */,
 				5D70C13F12B72C0900A1AB17 /* PopUpMenu.cpp */,
 				5D70C14012B72C0900A1AB17 /* PopUpMenu.h */,
 				5D70C14112B72C0900A1AB17 /* DMODMenu.cpp */,
@@ -1628,6 +1633,7 @@
 				5D70C16112B72C0900A1AB17 /* PauseMenu.cpp in Sources */,
 				5D21BA6D1FA6C76C00B12CB3 /* jdmaster.c in Sources */,
 				5D70C16212B72C0900A1AB17 /* EnterURLMenu.cpp in Sources */,
+				EE741AFAFF9952E0ACB14E92 /* MenuLayout.cpp in Sources */,
 				5D70C16312B72C0900A1AB17 /* PopUpMenu.cpp in Sources */,
 				5D70C16412B72C0900A1AB17 /* DMODMenu.cpp in Sources */,
 				5D70C16512B72C0900A1AB17 /* DMODInstallMenu.cpp in Sources */,

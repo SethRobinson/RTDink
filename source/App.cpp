@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #endif
 #include "GUI/MainMenu.h"
+#include "GUI/MenuLayout.h"
 #include "Entity/EntityUtils.h"//create the classes that our globally library expects to exist somewhere.
 #include "dink/dink.h"
 #include "GUI/GameMenu.h"
@@ -30,6 +31,7 @@
 #include "GUI/PauseMenu.h"
 #include "Component/EmulatedPointerComponent.h"
 #include "AutoTester.h"
+#include "MenuTest.h"
 
 #ifdef PLATFORM_OSX
 #include <crt_externs.h> //for _NSGetArgc/_NSGetArgv, the Cocoa entry path doesn't hand us argv
@@ -263,7 +265,7 @@ SDL_Window* GetSDLWindow() {
 void UpdateViewport(int width, int height) {
     glViewport(0, 0, width, height);
 
-    float gameAspect = 1024.0f / 768.0f;
+    float gameAspect = GetScreenSizeXf() / GetScreenSizeYf();
     float windowAspect = (float)width / (float)height;
 
     glMatrixMode(GL_PROJECTION);
@@ -312,7 +314,7 @@ void OnFullscreenToggleRequestMultiplatform() {
 
     SetPrimaryScreenSize(width, height);
     SetupScreenInfo(width, height, ORIENTATION_PORTRAIT);
-    SetupFakePrimaryScreenSize(1024, 768);
+    SetupFakePrimaryScreenSizeToFit(C_MENU_SCREEN_X, C_MENU_SCREEN_Y);
     UpdateViewport(width, height);
 }
 #endif // RTLINUX || PLATFORM_LINUX
@@ -463,9 +465,9 @@ bool App::Init()
 	SetDefaultButtonStyle(Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH_RELEASE);
 	SetManualRotationMode(false);
 
-	bool bScaleScreenActive = true; //if true, we'll stretch every screen to the coords below
-	int scaleToX = 1024;
-	int scaleToY = 768;
+	//Everything is laid out for a virtual screen that is at least this big.  It has the shape of the real
+	//screen, so nothing gets stretched.
+	bool bScaleScreenActive = true;
 
 	GetBaseApp()->GetConsole()->SetMaxLines(200);
 
@@ -481,14 +483,14 @@ bool App::Init()
 			SetLockedLandscape(false);  //because it's set in the app manifest, we don't have to rotate ourselves
 			SetupScreenInfo(GetPrimaryGLX(), GetPrimaryGLY(), ORIENTATION_PORTRAIT);
 			if (bScaleScreenActive)
-				SetupFakePrimaryScreenSize(scaleToX,scaleToY); //game will think it's this size, and will be scaled up
+				SetupFakePrimaryScreenSizeToFit(C_MENU_SCREEN_X, C_MENU_SCREEN_Y); //game will think it's this size, and will be scaled up
 		} 
 		else
 		{
 			//but the phones do
 			SetLockedLandscape(true); //we don't allow portrait mode for this game
 			if (bScaleScreenActive)
-				SetupFakePrimaryScreenSize(scaleToX,scaleToY); //game will think it's this size, and will be scaled up
+				SetupFakePrimaryScreenSizeToFit(C_MENU_SCREEN_X, C_MENU_SCREEN_Y); //game will think it's this size, and will be scaled up
 		}
 
 		break;
@@ -496,7 +498,7 @@ bool App::Init()
 	case PLATFORM_ID_IOS:
 		SetLockedLandscape(true); //we stay in portrait but manually rotate, gives better fps on older devices
 		if (bScaleScreenActive)
-			SetupFakePrimaryScreenSize(scaleToX,scaleToY); //game will think it's this size, and will be scaled up
+			SetupFakePrimaryScreenSizeToFit(C_MENU_SCREEN_X, C_MENU_SCREEN_Y); //game will think it's this size, and will be scaled up
 		break;
 
 	default:
@@ -506,7 +508,7 @@ bool App::Init()
 		SetLockedLandscape(false); //we don't allow portrait mode for this game
 		SetupScreenInfo(GetPrimaryGLX(), GetPrimaryGLY(), ORIENTATION_PORTRAIT);
 		if (bScaleScreenActive)
-			SetupFakePrimaryScreenSize(scaleToX,scaleToY); //game will think it's this size, and will be scaled up
+			SetupFakePrimaryScreenSizeToFit(C_MENU_SCREEN_X, C_MENU_SCREEN_Y); //game will think it's this size, and will be scaled up
 	}
 
 	//L_ParticleSystem::init(2000);
@@ -1200,7 +1202,7 @@ void App::Update()
 #else
 		MainMenuCreate(pGUIEnt);
 #endif
-
+		MenuTestStart(pGUIEnt);
 
 	}
 	else
@@ -1209,6 +1211,7 @@ void App::Update()
 	}
 
 	if (AutoTesterIsActive()) AutoTesterUpdate();
+	MenuTestUpdate();
 }
 
 void App::Draw()
@@ -1231,6 +1234,7 @@ void App::OnScreenSizeChange()
 		UpdateViewport(GetPrimaryGLX(), GetPrimaryGLY());
 #endif
 		SetupOrtho();
+		g_dglo.SetView(g_dglo.m_curView); //the game area depends on the shape of the screen
 		DinkOnForeground(); //rebuild lost surfaces
 		g_dglo.m_bForceControlsRebuild = true;
 		if (GetDinkGameState() != DINK_GAME_STATE_PLAYING)
@@ -1455,6 +1459,13 @@ bool App::OnPreInitVideo()
 				g_bIsFullScreen = false;
 				GetApp()->GetVar("fullscreen")->Set(uint32(0));
 			}
+
+			int winX = 0, winY = 0;
+			if (sscanf(GetParmAfter("-winsize").c_str(), "%dx%d", &winX, &winY) == 2 && winX > 0 && winY > 0)
+			{
+				g_winVideoScreenX = winX;
+				g_winVideoScreenY = winY;
+			}
 		}
 
 #endif
@@ -1463,6 +1474,14 @@ bool App::OnPreInitVideo()
 		if (DoesCommandLineParmExist("-autotest"))
 		{
 			SetPrimaryScreenSize(1024, 768); //force a consistent window size for test screenshots
+		}
+		else
+		{
+			int winX = 0, winY = 0;
+			if (sscanf(GetParmAfter("-winsize").c_str(), "%dx%d", &winX, &winY) == 2 && winX > 0 && winY > 0)
+			{
+				SetPrimaryScreenSize(winX, winY);
+			}
 		}
 #endif
 		return true;

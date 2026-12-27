@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "ReadTextMenu.h"
 #include "MainMenu.h"
 #include "GameMenu.h"
@@ -46,8 +47,8 @@ void ReadTextMenuAddScrollContent(Entity *pParent)
 
 	//Entity *pEnt;
 
-	CL_Vec2f vTextBoxPos(iPhoneMapX(20),iPhoneMapY(y));
-	CL_Vec2f vTextBounds(iPhoneMapX(434), iPhoneMapY(200));
+	CL_Vec2f vTextBoxPos(MenuColumnX(20),MenuSizeY(y));
+	CL_Vec2f vTextBounds(MenuColumnSizeX(434), MenuSizeY(200));
 	
 
 	CreateTextBoxEntity(pParent, "", vTextBoxPos, vTextBounds, t.GetAll());
@@ -63,25 +64,30 @@ void ReadTextOnPostIntroTransition(VariantList *pVList)
 	ReadTextMenuAddScrollContent(pBG);
 }
 
+static void ReadTextMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	MoveMenuEntity(pMenu, "Back", MenuColumnX(40), MenuBottomY(BACK_BUTTON_Y));
+	if (!bScreenChanged) return;
+
+	CL_Vec2f vProgress = GetMenuScrollProgress(pMenu);
+	LayoutMenuScrollArea(pMenu);
+	ReadTextMenuAddScrollContent(pMenu);
+	SetMenuScrollProgress(pMenu, vProgress);
+}
+
 Entity * ReadTextMenuCreate( Entity *pParentEnt, string fileName, string prettyFileName )
 {
 	
 	GetBaseApp()->ClearError();
 
 	Entity *pBG = NULL;
-	pBG =  CreateOverlayEntity(pParentEnt, "ReadTextMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
+	pBG =  CreateMenuBackground(pParentEnt, "ReadTextMenu");
 	AddFocusIfNeeded(pBG, true, 500);
 	pBG->AddComponent(new FocusRenderComponent);
 	pBG->GetVar("textfile")->Set(fileName);
 		
-	CL_Vec2f vTextAreaPos = iPhoneMap(2,10);
-	float offsetFromBottom = iPhoneMapY(42);
-	float offsetFromRight = iPhoneMapY(0);
-
-	CL_Vec2f vTextAreaBounds = (GetScreenSize()- CL_Vec2f(offsetFromRight,offsetFromBottom))-vTextAreaPos;
 	Entity *pScroll = pBG->AddEntity(new Entity("scroll"));
-	pScroll->GetVar("pos2d")->Set(vTextAreaPos);
-	pScroll->GetVar("size2d")->Set(vTextAreaBounds);
+	LayoutMenuScrollArea(pBG);
 	pScroll->AddComponent(new TouchHandlerComponent);
 
 	
@@ -101,8 +107,7 @@ Entity * ReadTextMenuCreate( Entity *pParentEnt, string fileName, string prettyF
 	//EntityComponent *pClip = pScroll->AddComponent(new RenderClipComponent);
 	//pClip->GetVar("clipMode")->Set(uint32(RenderClipComponent::CLIP_MODE_BOTTOM));
 
-	Entity *pOverlay = CreateOverlayEntity(pBG, "", ReplaceWithDeviceNameInFileName("interface/iphone/bg_stone_overlay.rttex"), 0, GetScreenSizeYf()); 
-	SetAlignmentEntity(pOverlay, ALIGNMENT_DOWN_LEFT);
+	CreateMenuBottomBar(pBG);
 
 
 	//	ZoomFromPositionEntity(pBG, CL_Vec2f(0, -GetScreenSizeYf()), 500);
@@ -113,11 +118,12 @@ Entity * ReadTextMenuCreate( Entity *pParentEnt, string fileName, string prettyF
 
 	eFont fontID = FONT_SMALL;
 
-	pEnt = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(40), iPhoneMapY(BACK_BUTTON_Y), "Back", false);
+	pEnt = CreateTextButtonEntity(pBG, "Back", 0, 0, "Back", false);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&ReadTextMenuOnSelect);
 	SetupTextEntity(pEnt, fontID);
 	AddHotKeyToButton(pEnt, VIRTUAL_KEY_BACK);
 
+	SetMenuLayout(pBG, ReadTextMenuLayout);
 	SlideScreen(pBG, true, 500);
 	pBG->GetFunction("OnPostIntroTransition")->sig_function.connect(&ReadTextOnPostIntroTransition);
 	VariantList vList(pBG, string(""));

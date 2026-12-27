@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "DMODInstallMenu.h"
 #include "Entity/EntityUtils.h"
 #include "DMODMenu.h"
@@ -77,6 +78,24 @@ void DMODInstallUpdateStatus(Entity *pMenu, string msg)
 
 }
 
+static void DMODInstallMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	float left = MenuExtraX()/2;
+	float top = (float)(int)(MenuExtraY()/2);
+	float x = GetScreenSizeXf()/2;
+
+	MoveMenuEntity(pMenu, "title", x, top + MenuSizeY(30));
+	MoveMenuEntity(pMenu, "title_label", left + MenuSizeX(100), top + MenuSizeY(80));
+	MoveMenuEntity(pMenu, "bar", left + MenuSizeX(80), top + MenuSizeY(120));
+	pMenu->GetEntityByName("bar")->GetVar("size2d")->Set(CL_Vec2f(MenuSizeX(310), MenuSizeY(15)));
+	MoveMenuEntity(pMenu, "status", x, top + MenuSizeY(180));
+
+	//after a good install there are two buttons
+	bool bTwoButtons = pMenu->GetEntityByName("Abort") != NULL;
+	MoveMenuEntity(pMenu, "Abort", left + MenuSizeX(100), top + MenuSizeY(230));
+	MoveMenuEntity(pMenu, "Back", bTwoButtons ? left + MenuSizeX(300) : x, top + MenuSizeY(230));
+}
+
 void DMODInstallShowMsg(Entity *pMenu, string myMsg, bool bSuccess = false)
 {
 #ifdef WINAPI
@@ -123,15 +142,10 @@ void DMODInstallShowMsg(Entity *pMenu, string myMsg, bool bSuccess = false)
 		}
 
 		//also add a button to keep browsing DMODs
-		float yStart = iPhoneMapY(230);
-		yStart = GetPos2DEntity(pSkip).y;
-		CL_Vec2f vPos(iPhoneMapX(300), yStart);
-
-		SetPos2DEntity(pSkip, vPos);
-
-		Entity *pEnt = CreateTextButtonEntity(pMenu, "Abort", iPhoneMapX(100), yStart, "Back", true);
+		Entity *pEnt = CreateTextButtonEntity(pMenu, "Abort", 0, 0, "Back", true);
 		SetAlignmentEntity(pEnt, ALIGNMENT_CENTER);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&DMODInstallMenuOnSelect);
+		DMODInstallMenuLayout(pMenu, false);
 	}
 	else
 	{
@@ -343,16 +357,12 @@ Entity * DMODInstallMenuCreate(Entity *pParentEnt, string dmodURL, string instal
 
 	//Note: I ended up not using dmodSize as  I figured out how to grab it from the http response header
 
-	Entity *pBG = CreateOverlayEntity(pParentEnt, "DMODInstall", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
+	Entity *pBG = CreateMenuBackground(pParentEnt, "DMODInstall");
 	AddFocusIfNeeded(pBG, true);
 
 	Entity *pButtonEntity;
-	float x = GetScreenSizeXf()/2;
-	float yStart = iPhoneMapY(230);
-	float y = yStart;
-	float ySpacer = iPhoneMapY(50);
 	Entity *pProgressBar = pBG->AddEntity(new Entity("bar"));
-	Entity *pTitleLabel = CreateTextLabelEntity(pBG, "title_label", iPhoneMapX(100), iPhoneMapY(80), "Please wait");
+	Entity *pTitleLabel = CreateTextLabelEntity(pBG, "title_label", 0, 0, "Please wait");
 
 #ifdef _DEBUG
 	LogMsg("Setting dmodName to %s", dmodName.c_str());
@@ -385,18 +395,16 @@ Entity * DMODInstallMenuCreate(Entity *pParentEnt, string dmodURL, string instal
 	pTyper->GetVar("speedMS")->Set(uint32(500));
 
 	EntityComponent *pBar = pProgressBar->AddComponent(new ProgressBarComponent);
-	pProgressBar->GetVar("pos2d")->Set(CL_Vec2f(iPhoneMapX(80),iPhoneMapY(120)));
-	pProgressBar->GetVar("size2d")->Set(CL_Vec2f(iPhoneMapX(310),iPhoneMapY(15)));
 	pProgressBar->GetVar("color")->Set(MAKE_RGBA(200,200,0,60));
 	pBar->GetVar("interpolationTimeMS")->Set(uint32(1)); //update faster
 	pBar->GetVar("borderColor")->Set(MAKE_RGBA(200,200,0,180));
 
-	pButtonEntity = CreateTextButtonEntity(pBG, "Back", x, y, "Cancel"); y += ySpacer;
+	pButtonEntity = CreateTextButtonEntity(pBG, "Back", 0, 0, "Cancel");
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&DMODInstallMenuOnSelect);
 	SetAlignmentEntity(pButtonEntity, ALIGNMENT_CENTER);
 	AddHotKeyToButton(pButtonEntity, VIRTUAL_KEY_BACK);
 
-	Entity *pStatus = CreateTextLabelEntity(pBG, "status", x, iPhoneMapY(180), "Initializing...");
+	Entity *pStatus = CreateTextLabelEntity(pBG, "status", 0, 0, "Initializing...");
 	SetAlignmentEntity(pStatus, ALIGNMENT_CENTER);
 
 #ifdef WINAPI
@@ -411,12 +419,14 @@ Entity * DMODInstallMenuCreate(Entity *pParentEnt, string dmodURL, string instal
 
 	if (bFromBrowseMenu)
 	{
-		Entity *pStatus = CreateTextLabelEntity(pBG, "title", x, iPhoneMapY(30), "-= Installing "+dmodName+" =-");
+		Entity *pStatus = CreateTextLabelEntity(pBG, "title", 0, 0, "-= Installing "+dmodName+" =-");
 		
 		SetAlignmentEntity(pStatus, ALIGNMENT_CENTER);
 		pBG->GetVar("exitto")->Set("browse");
 	
 	}
+	SetMenuLayout(pBG, DMODInstallMenuLayout);
+
 	if (!bDeleteOnFinish)
 	{
 		pBG->GetVar("autoplay")->Set(uint32(1));

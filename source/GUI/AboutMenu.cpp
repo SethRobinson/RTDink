@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "AboutMenu.h"
 #include "MainMenu.h"
 #include "Entity/EntityUtils.h"
@@ -150,16 +151,16 @@ void AboutMenuOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity se
 void AddBlurb(Entity* pParent, float x, float y, string fileName, string msg)
 {
 	
-	Entity * pLogo = CreateOverlayButtonEntity(pParent, fileName, string("interface/")+fileName+".rttex", x, y);
+	Entity * pLogo = CreateOverlayButtonEntity(pParent, fileName, string("interface/")+fileName+".rttex", MenuColumnX(0)+x, y);
 	EntityRetinaRemapIfNeeded(pLogo, false, false, true);
 	pLogo->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&AboutMenuOnSelect);
 
 	CL_Vec2f imageSize = pLogo->GetVar("size2d")->GetVector2();
 
-	float imagePaddingX = iPhoneMapX(20);
+	float imagePaddingX = MenuSizeX(20);
 
-	CL_Vec2f vTextBoxPos(iPhoneMapX(x)+imageSize.x+imagePaddingX,y);
-	CL_Vec2f vTextBounds(iPhoneMapX(400)-imageSize.x+imagePaddingX , iPhoneMapY(200));
+	CL_Vec2f vTextBoxPos(MenuColumnX(x)+imageSize.x+imagePaddingX,y);
+	CL_Vec2f vTextBounds(MenuColumnSizeX(400)-imageSize.x+imagePaddingX , MenuSizeY(200));
 
 	Entity *pEnt = CreateTextBoxEntity(pParent, "", vTextBoxPos, vTextBounds, msg);
 
@@ -172,24 +173,24 @@ void AboutMenuAddScrollContent(Entity *pParent)
 	pParent->RemoveAllEntities();
 	float x = 5;
 	float y = 0;
-	float ySpacer = iPhoneMapY(27);
+	float ySpacer = MenuSizeY(27);
 
-	Entity *pTitle = CreateTextLabelEntity(pParent, "Title", x, 0, "About & Help"); 
+	Entity *pTitle = CreateTextLabelEntity(pParent, "Title", MenuColumnX(0)+x, 0, "About & Help"); 
 	SetupTextEntity(pTitle, FONT_LARGE);
-	y += iPhoneMapY(30);
+	y += MenuSizeY(30);
 
-	float blurbSpacingY = iPhoneMapX(27);
+	float blurbSpacingY = MenuSizeX(27);
 
 	/*
 	if (IsIPAD())
 	{
 		AddBlurb(pParent, x, y, "fling_ad", "`6This game is compatible with the `wFling analog joystick``.  Tap the Fling logo to visit Ten One Design to learn more.");
-		y += iPhoneMapY(blurbSpacingY);
+		y += MenuSizeY(blurbSpacingY);
 		//y += ySpacer;
 	}
 	*/
-	CL_Vec2f vTextBoxPos(iPhoneMapX(x),y);
-	CL_Vec2f vTextBounds(iPhoneMapX(434), iPhoneMapY(200));
+	CL_Vec2f vTextBoxPos(MenuColumnX(x),y);
+	CL_Vec2f vTextBounds(MenuColumnSizeX(434), MenuSizeY(200));
 	
 
 	string msg =
@@ -348,7 +349,7 @@ msg += \
 
 	if (GetApp()->CanDownloadDMODS())
 	{
-		pButton = CreateTextButtonEntity(pParent, "dinknetwork", iPhoneMapX(x), y, "Visit the Dink Network (Dink files, forums and more)", true);
+		pButton = CreateTextButtonEntity(pParent, "dinknetwork", MenuColumnX(x), y, "Visit the Dink Network (Dink files, forums and more)", true);
 		pButton->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&AboutMenuOnSelect);
 		y += pButton->GetVar("size2d")->GetVector2().y;
 		y += ySpacer;
@@ -367,7 +368,7 @@ msg += \
 // 	y += ySpacer;
 	
 
-	pButton = CreateTextButtonEntity(pParent, "twitter", iPhoneMapX(x), y, "Our webpage and social media", true);
+	pButton = CreateTextButtonEntity(pParent, "twitter", MenuColumnX(x), y, "Our webpage and social media", true);
 	pButton->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&AboutMenuOnSelect);
 	y += pButton->GetVar("size2d")->GetVector2().y;
 	y += ySpacer;
@@ -379,7 +380,7 @@ msg += \
 // 	y += ySpacer;
 
 
-	vTextBoxPos = CL_Vec2f(iPhoneMapX(x),y);
+	vTextBoxPos = CL_Vec2f(MenuColumnX(x),y);
 	msg = "\nIf you like Dink, please check out our other games:\n";
 	pEnt = CreateTextBoxEntity(pParent, "", vTextBoxPos, vTextBounds, msg);
 	y += pEnt->GetVar("size2d")->GetVector2().y;
@@ -388,15 +389,15 @@ msg += \
 
 	if (!IsLargeScreen())
 	{
-		blurbSpacingY = iPhoneMapX(95); //for whatever reason we need more on the small iphone screen
+		blurbSpacingY = MenuSizeX(95); //for whatever reason we need more on the small iphone screen
 	}
 
 	AddBlurb(pParent, x, y, "mindwall_ad", "`wMind Wall```8 is a unique 3D arcade puzzler that is instantly understood, beautifully simple to control, and diabolically difficult to master.");
-	y += iPhoneMapY(blurbSpacingY);
+	y += MenuSizeY(blurbSpacingY);
 	y += ySpacer;
 
 	AddBlurb(pParent, x, y, "ds_ad", "`wDungeon Scroll```8 - If a word game and a dungeon crawler had a baby, this would be it. Arrange tiles to create magic words and blast rats, spiders and skeletons. But beware, a great evil looms beneath the depths.");
-	y += iPhoneMapY(blurbSpacingY);
+	y += MenuSizeY(blurbSpacingY);
 	y += ySpacer;
 
 	if (IsDesktop())
@@ -408,7 +409,7 @@ msg += \
 			adText = "`wDink Smallwood HD for mobile```8 - Dink also has free native mobile versions available!";
 		}
 		AddBlurb(pParent, x, y, "dink_ad", adText);
-	y += iPhoneMapY(blurbSpacingY);
+	y += MenuSizeY(blurbSpacingY);
 	y += ySpacer;
 	}
 
@@ -416,12 +417,12 @@ msg += \
 
 	//credits:
 
-	pTitle = CreateTextLabelEntity(pParent, "Title", x, y, "Credits"); 
+	pTitle = CreateTextLabelEntity(pParent, "Title", MenuColumnX(0)+x, y, "Credits"); 
 	SetupTextEntity(pTitle, FONT_LARGE);
 	y += pTitle->GetVar("size2d")->GetVector2().y;
 	y += ySpacer;
 
-	vTextBoxPos = CL_Vec2f(iPhoneMapX(x),y);
+	vTextBoxPos = CL_Vec2f(MenuColumnX(x),y);
 
 	msg = "`8`$Dink Smallwood HD`` was created by `wSeth A. Robinson`` (code), `wJustin Martin`` (graphics) and includes additional contributions from Dan Walma.\n\n"\
 		"`8The original `$Dink Smallwood`` was created by `wSeth A. Robinson`` (engine/scripting/music), `wJustin Martin`` (graphics), `wGreg Smith`` (scripting/music), and `wShawn Teal``. It also featured music by `wJoel Bakker`` and `wMitch Brink``."\
@@ -520,11 +521,22 @@ msg += \
     ResizeScrollBounds(&vList);
 }
 
+static void AboutMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	MoveMenuEntity(pMenu, "Back", MenuColumnX(5), MenuBottomY(BACK_BUTTON_Y));
+	if (!bScreenChanged) return;
+
+	CL_Vec2f vProgress = GetMenuScrollProgress(pMenu);
+	LayoutMenuScrollArea(pMenu);
+	AboutMenuAddScrollContent(pMenu);
+	SetMenuScrollProgress(pMenu, vProgress);
+}
+
 Entity * AboutMenuCreate( Entity *pParentEnt)
 {
 	
 	Entity *pBG = NULL;
-	pBG =  CreateOverlayEntity(pParentEnt, "AboutMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
+	pBG =  CreateMenuBackground(pParentEnt, "AboutMenu");
 
 	pBG->SetName("AboutMenu");
 	AddFocusIfNeeded(pBG, true, 500);
@@ -532,14 +544,8 @@ Entity * AboutMenuCreate( Entity *pParentEnt)
 
 	//add the header
 
-	CL_Vec2f vTextAreaPos = iPhoneMap(2,10);
-	float offsetFromBottom = iPhoneMapY(42);
-	float offsetFromRight = iPhoneMapY(0);
-
-	CL_Vec2f vTextAreaBounds = (GetScreenSize()- CL_Vec2f(offsetFromRight,offsetFromBottom))-vTextAreaPos;
 	Entity *pScroll = pBG->AddEntity(new Entity("scroll"));
-	pScroll->GetVar("pos2d")->Set(vTextAreaPos);
-	pScroll->GetVar("size2d")->Set(vTextAreaBounds);
+	LayoutMenuScrollArea(pBG);
 	pScroll->AddComponent(new TouchHandlerComponent);
 
 	EntityComponent *pFilter = pScroll->AddComponent(new FilterInputComponent);
@@ -565,8 +571,7 @@ Entity * AboutMenuCreate( Entity *pParentEnt)
 	pClip->GetVar("clipMode")->Set(uint32(RenderClipComponent::CLIP_MODE_BOTTOM));
 	*/
 
-	Entity *pOverlay = CreateOverlayEntity(pBG, "", ReplaceWithDeviceNameInFileName("interface/iphone/bg_stone_overlay.rttex"), 0, GetScreenSizeYf()); 
-	SetAlignmentEntity(pOverlay, ALIGNMENT_DOWN_LEFT);
+	CreateMenuBottomBar(pBG);
 
 	
 	AboutMenuAddScrollContent(pBG);
@@ -578,11 +583,12 @@ Entity * AboutMenuCreate( Entity *pParentEnt)
 
 	eFont fontID = FONT_SMALL;
 
-	pEnt = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(5), iPhoneMapY(BACK_BUTTON_Y), "Back", false);
+	pEnt = CreateTextButtonEntity(pBG, "Back", 0, 0, "Back", false);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&AboutMenuOnSelect);
 	SetupTextEntity(pEnt, fontID);
 	AddHotKeyToButton(pEnt, VIRTUAL_KEY_BACK);
 
+	SetMenuLayout(pBG, AboutMenuLayout);
 	SlideScreen(pBG, true, 500);
 
 //	pBG->GetFunction("OnPostIntroTransition")->sig_function.connect(&OnPostIntroTransition);

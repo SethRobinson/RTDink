@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "BrowseMenu.h"
 #include "MainMenu.h"
 #include "DMODInstallMenu.h"
@@ -162,7 +163,8 @@ string VersionToString(float v)
 }
 void AddEntryBar(Entity *pParent, float &x, float &y, DMODEntry &s, int index)
 {
-	Entity *pBG = CreateOverlayEntity(pParent, s.m_name, ReplaceWithLargeInFileName("interface/iphone/browse_dmod_bar.rttex"), x, y);
+	Entity *pBG = CreateMenuWideBar(pParent, s.m_name, ReplaceWithLargeInFileName("interface/iphone/browse_dmod_bar.rttex"), x, y,
+		200, 800, MenuBarExtraX());
 
 	y += pBG->GetVar("size2d")->GetVector2().y;
 
@@ -187,6 +189,10 @@ void AddEntryBar(Entity *pParent, float &x, float &y, DMODEntry &s, int index)
 		break;
 	}
 
+
+	//a wider bar has room for more text
+	maxNameChars += int(MenuBarExtraX()/14);
+	maxDescripChars += int(MenuBarExtraX()/14);
 
 	if (displayName.length() > maxNameChars)
 	{
@@ -232,7 +238,7 @@ void AddEntryBar(Entity *pParent, float &x, float &y, DMODEntry &s, int index)
 	
 	//the delete icon part
 	{
-		CL_Vec2f iconPos = iPhoneMap2X(442,10);
+		CL_Vec2f iconPos = iPhoneMap2X(442,10)+CL_Vec2f(MenuBarExtraX(), 0);
 		//CL_Vec2f iconSize = iPhoneMap2X(27, 27);
 		Entity *pIcon = CreateOverlayButtonEntity(pBG, "install", ReplaceWithLargeInFileName("interface/iphone/browse_install.rttex"), iconPos.x, iconPos.y);
 		SetButtonStyleEntity(pIcon,  Button2DComponent::BUTTON_STYLE_CLICK_ON_TOUCH_IGNORE_DRAGGING);
@@ -256,14 +262,14 @@ void UpdateBrowseControlButtons(Entity *pParent)
 
 	//if (g_dmod_cur_page > 0)
 	{
-		pEnt = CreateTextButtonEntity(pParent, "Prev", iPhoneMapX(25 + 50 * 1), iPhoneMapY(BACK_BUTTON_Y), "`6<<``Prev", false);
+		pEnt = CreateTextButtonEntity(pParent, "Prev", MenuColumnX(25 + 50 * 1), MenuBottomY(BACK_BUTTON_Y), "`6<<``Prev", false);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&BrowseMenuOnSelect);
 		SetButtonRepeatDelayMS(pEnt, 50);
 	}
 
 	//if (g_dmod_cur_page < totalDMODPages)
 	{
-		pEnt = CreateTextButtonEntity(pParent, "Next", iPhoneMapX(25 + 50 * 2), iPhoneMapY(BACK_BUTTON_Y), "Next`6>>``", false);
+		pEnt = CreateTextButtonEntity(pParent, "Next", MenuColumnX(25 + 50 * 2), MenuBottomY(BACK_BUTTON_Y), "Next`6>>``", false);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&BrowseMenuOnSelect);
 		SetButtonRepeatDelayMS(pEnt, 50);
 	}
@@ -290,7 +296,7 @@ void UpdateBrowseControlButtons(Entity *pParent)
 	}
 	string label = "Page `6" + toString(g_dmod_cur_page+1) + "``/`6" + toString(totalDMODPages+1) + "`` - Sorting by `6<``"+ sorting+"`6>``";
 
-	pEnt = CreateTextButtonEntity(pParent, "Label", iPhoneMapX(25 + 50 * 4), iPhoneMapY(BACK_BUTTON_Y), label, false);
+	pEnt = CreateTextButtonEntity(pParent, "Label", MenuColumnX(25 + 50 * 4), MenuBottomY(BACK_BUTTON_Y), label, false);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&BrowseMenuOnSelect);
 
 }
@@ -305,13 +311,25 @@ bool DmodEntrySortByDate(const DMODEntry& lhs, const DMODEntry& rhs)
 	return lhs.m_date < rhs.m_date;
 }
 
+//a tall screen has room for more than five
+static void UpdateEntriesPerPage()
+{
+	int perPage = 5 + int(MenuExtraY()/125);
+	if (perPage == g_dmods_per_screen) return;
+
+	g_dmod_cur_page = (g_dmod_cur_page*g_dmods_per_screen)/perPage; //keep showing about the same ones
+	g_dmods_per_screen = perPage;
+}
+
 void BrowseMenuAddScrollContent(Entity *pParent, TextScanner *t)
 {
 	pParent = pParent->GetEntityByName("scroll_child");
 
 	pParent->RemoveAllEntities();
-	float x = iPhoneMapX(5);
+	float x = MenuBarX(5);
 	float y = 0;
+
+	UpdateEntriesPerPage();
 
 	//Entity *pEnt;
 
@@ -338,11 +356,11 @@ void BrowseMenuAddScrollContent(Entity *pParent, TextScanner *t)
 
 			StringReplace("<cr>", "\n", p[1]);
 			//add a message we just downloaded
-			CL_Vec2f vTextBoxPos(x + iPhoneMapX(5), y);
-			CL_Vec2f vTextBounds(iPhoneMapX(434), iPhoneMapY(200));
+			CL_Vec2f vTextBoxPos(x + MenuSizeX(5), y);
+			CL_Vec2f vTextBounds(MenuColumnSizeX(434), MenuSizeY(200));
 			Entity *pEnt = CreateTextBoxEntity(pParent, "", vTextBoxPos, vTextBounds, p[1]);
 			y += pEnt->GetVar("size2d")->GetVector2().y;
-			y += iPhoneMapY(5);
+			y += MenuSizeY(5);
 
 		}
 
@@ -445,7 +463,7 @@ Entity * ShowScoreMessage(Entity *pMenu, string msg)
 		pInfo->RemoveComponentByName("Typer"); // a thing that types stuff
 	} else
 	{
-		pInfo = CreateTextLabelEntity(pMenu, "Info", iPhoneMapX(130), iPhoneMapY(220), msg);
+		pInfo = CreateTextLabelEntity(pMenu, "Info", MenuExtraX()/2 + MenuSizeX(130), MenuExtraY()/2 + MenuSizeY(220), msg);
 	}
 
 	return pInfo;
@@ -544,6 +562,21 @@ void BrowseOnPostIntroTransition(VariantList *pVList)
 	//CreateQuickTipFirstTimeOnly(pBG, "interface/iphone/quicktip_dmod.rttex", false);
 }
 
+static void BrowseMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	MoveMenuEntity(pMenu, "Back", MenuColumnX(25), MenuBottomY(BACK_BUTTON_Y));
+	if (!bScreenChanged) return;
+
+	MoveMenuEntity(pMenu, "Info", MenuExtraX()/2 + MenuSizeX(130), MenuExtraY()/2 + MenuSizeY(220));
+
+	CL_Vec2f vProgress = GetMenuScrollProgress(pMenu);
+	LayoutMenuScrollArea(pMenu);
+	if (g_dmodData.empty()) return; //still downloading
+
+	BrowseMenuAddScrollContent(pMenu, NULL);
+	SetMenuScrollProgress(pMenu, vProgress);
+}
+
 Entity * BrowseMenuCreate( Entity *pParentEnt )
 {
 
@@ -552,30 +585,14 @@ Entity * BrowseMenuCreate( Entity *pParentEnt )
 	//GetMessageManager()->SendGame(MESSAGE_TYPE_PLAY_MUSIC, "audio/title.mp3", 200);
 	GetBaseApp()->ClearError();
 
-	Entity *pBG = NULL;
-
-	if (IsLargeScreen())
-	{
-		pBG =  CreateOverlayEntity(pParentEnt, "BrowseMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
-
-	} else
-	{
-		//pBG = CreateOverlayEntity(pParentEnt, "BrowseMenu", "interface/iphone/dmod_bg.rttex", 0,0);
-		pBG = CreateOverlayEntity(pParentEnt, "BrowseMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
-	}
+	Entity *pBG = CreateMenuBackground(pParentEnt, "BrowseMenu");
 
 	pBG->SetName("BrowseMenu");
 	AddFocusIfNeeded(pBG, true, 500);
 	pBG->AddComponent(new FocusRenderComponent);
 
-	CL_Vec2f vTextAreaPos = iPhoneMap(2,10);
-	float offsetFromBottom = iPhoneMapY(42);
-	float offsetFromRight = iPhoneMapY(0);
-
-	CL_Vec2f vTextAreaBounds = (GetScreenSize()- CL_Vec2f(offsetFromRight,offsetFromBottom))-vTextAreaPos;
 	Entity *pScroll = pBG->AddEntity(new Entity("scroll"));
-	pScroll->GetVar("pos2d")->Set(vTextAreaPos);
-	pScroll->GetVar("size2d")->Set(vTextAreaBounds);
+	LayoutMenuScrollArea(pBG);
 	pScroll->AddComponent(new TouchHandlerComponent);
 
 	/*
@@ -596,8 +613,7 @@ Entity * BrowseMenuCreate( Entity *pParentEnt )
 	//EntityComponent *pClip = pScroll->AddComponent(new RenderClipComponent);
 	//pClip->GetVar("clipMode")->Set(uint32(RenderClipComponent::CLIP_MODE_BOTTOM));
 
-	Entity *pOverlay = CreateOverlayEntity(pBG, "", ReplaceWithDeviceNameInFileName("interface/iphone/bg_stone_overlay.rttex"), 0, GetScreenSizeYf()); 
-	SetAlignmentEntity(pOverlay, ALIGNMENT_DOWN_LEFT);
+	CreateMenuBottomBar(pBG);
 
 
 	//	ZoomFromPositionEntity(pBG, CL_Vec2f(0, -GetScreenSizeYf()), 500);
@@ -608,12 +624,13 @@ Entity * BrowseMenuCreate( Entity *pParentEnt )
 
 	eFont fontID = FONT_SMALL;
 
-	pEnt = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(25), iPhoneMapY(BACK_BUTTON_Y), "Back", false);
+	pEnt = CreateTextButtonEntity(pBG, "Back", 0, 0, "Back", false);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&BrowseMenuOnSelect);
 	SetupTextEntity(pEnt, fontID);
 	AddHotKeyToButton(pEnt, VIRTUAL_KEY_BACK);
 
 
+	SetMenuLayout(pBG, BrowseMenuLayout);
 	SlideScreen(pBG, true, 500);
 	pBG->GetFunction("OnPostIntroTransition")->sig_function.connect(&BrowseOnPostIntroTransition);
 	VariantList vList(pBG, string(""));

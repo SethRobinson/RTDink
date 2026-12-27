@@ -448,6 +448,7 @@ All platforms:
 * BUGFIX: With "Smoothing" off at an exact 4:3 window size, graphics are no longer stretched by a pixel, and the 1 pixel black line while the screen scrolls is gone at all sizes (drone1400)
 * BUGFIX: Some DMODs that refused to install with "Error -6 unpacking" now install (Dink Christmas for example)
 * BUGFIX: get_client_version is rounded correctly now (2.09 returns 209, it would have been 208)
+* The menus are no longer stretched on widescreen monitors, phones and other screens that aren't 4:3, they use the extra space instead
 * Damaged or strange DMOD, image, save and script files are handled better
 * If a DMOD can't be completely removed (a file is in use, etc) you're told about it now
 * Lots of behind the scenes work: many warnings cleaned up, and the game can test itself with the -autotest command line option

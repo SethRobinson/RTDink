@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "DebugMenu.h"
 #include "Entity/EntityUtils.h"
 #include "dink/dink.h"
@@ -143,6 +144,12 @@ void DebugMenuOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity se
 }
 
 
+static void DebugMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	pMenu->GetVar("size2d")->Set(GetScreenSize()); //the text is fine where it is
+	if (bScreenChanged) MoveMenuEntity(pMenu->GetParent(), pMenu->GetName(), 0, 0); //the warning popup holds it halfway on the screen
+}
+
 Entity * DebugMenuCreate(Entity *pParentEnt)
 {
 	//Entity *pBG = CreateOverlayEntity(pParentEnt, "DebugMenu", "interface/generic_bg.rttex", 0,0);
@@ -153,9 +160,9 @@ Entity * DebugMenuCreate(Entity *pParentEnt)
 	AddFocusIfNeeded(pBG);
 
 	Entity *pButtonEntity;
-	float x = iPhoneMapX(30);
-	float y = iPhoneMapY(30);
-	float ySpacer = iPhoneMapY(40);
+	float x = MenuColumnX(30);
+	float y = MenuSizeY(30);
+	float ySpacer = MenuSizeY(40);
 
 	pButtonEntity = CreateTextButtonEntity(pBG, "FPS", x, y, "Toggle FPS Display"); y += ySpacer;
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&DebugMenuOnSelect);
@@ -190,8 +197,8 @@ if (GetApp()->GetCheatsEnabled() || g_script_debug_mode)
 	if (GetApp()->GetCheatsEnabled() || g_script_debug_mode)
 	{
 	//buttons on right
-	x = iPhoneMapX(200);
-	y = iPhoneMapY(30);
+	x = MenuColumnX(200);
+	y = MenuSizeY(30);
 
 	pButtonEntity = CreateTextButtonEntity(pBG, "AddStrength", x, y, "Increase Strength"); y += ySpacer;
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&DebugMenuOnSelect);
@@ -214,6 +221,7 @@ if (GetApp()->GetCheatsEnabled() || g_script_debug_mode)
 	pButtonEntity = CreateTextButtonEntity(pBG, "AddBow", x, y, "Add Bow"); y += ySpacer;
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&DebugMenuOnSelect);
 	}
+	SetMenuLayout(pBG, DebugMenuLayout);
 	SlideScreen(pBG, true, 500);
 	
 	if (GetApp()->GetVarWithDefault("cheat_warning", uint32(0))->GetUINT32() == 0)

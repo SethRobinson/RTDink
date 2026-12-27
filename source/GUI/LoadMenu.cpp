@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "LoadMenu.h"
 #include "Entity/EntityUtils.h"
 #include "MainMenu.h"
@@ -10,15 +11,16 @@
 void LoadMenuOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sent from
 {
 	Entity *pEntClicked = pVList->m_variant[1].GetEntity();
+	Entity *pMenu = pEntClicked->GetParent()->GetParent(); //the buttons are in "slots"
 
 	LogMsg("Clicked %s entity", pEntClicked->GetName().c_str());
 
 	if (pEntClicked->GetName() == "Back")
 	{
 		//slide it off the screen and then kill the whole menu tree
-		SlideScreen(pEntClicked->GetParent(), false);
-		GetMessageManager()->CallEntityFunction(pEntClicked->GetParent(), 500, "OnDelete", NULL);
-		MainMenuCreate(pEntClicked->GetParent()->GetParent());
+		SlideScreen(pMenu, false);
+		GetMessageManager()->CallEntityFunction(pMenu, 500, "OnDelete", NULL);
+		MainMenuCreate(pMenu->GetParent());
 		//LoadMenuCreate(GetParent()
 	}
 
@@ -27,18 +29,18 @@ void LoadMenuOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sen
 	if (num > 0)
 	{
 		//let's load this sucka
-		DisableAllButtonsEntity(pEntClicked->GetParent());
-		SlideScreen(pEntClicked->GetParent(), false);
-		GetMessageManager()->CallEntityFunction(pEntClicked->GetParent(), 500, "OnDelete", NULL);
+		DisableAllButtonsEntity(pMenu);
+		SlideScreen(pMenu, false);
+		GetMessageManager()->CallEntityFunction(pMenu, 500, "OnDelete", NULL);
 		
 		if (num == 10)
 		{
 			string fName = GetSavePath()+"dink/"+"autosave.dat";
-			GameCreate(pEntClicked->GetParent()->GetParent(), 0, fName);
+			GameCreate(pMenu->GetParent(), 0, fName);
 			
 		} else
 		{
-			GameCreate(pEntClicked->GetParent()->GetParent(), num, "");
+			GameCreate(pMenu->GetParent(), num, "");
 		}
 		
 	}
@@ -94,34 +96,41 @@ void SetupLoadButton(Entity *pParent, int x, float *pY, int gameID)
 	}
 	
 	string butText = stFormatted;
-	Entity * pButtonEntity = CreateTextButtonEntity(pParent, clickKey, iPhoneMapX((float)x), iPhoneMapY(*pY), butText, false); *pY += ySpacer;
+	Entity * pButtonEntity = CreateTextButtonEntity(pParent, clickKey, MenuColumnX((float)x), MenuSizeY(*pY), butText, false); *pY += ySpacer;
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&LoadMenuOnSelect);
 	//pButtonEntity->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
 }
 
-Entity * LoadMenuCreate(Entity *pParentEnt)
+static void LoadMenuLayout(Entity *pMenu, bool bScreenChanged)
 {
-	Entity *pBG = CreateOverlayEntity(pParentEnt, "LoadMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
-	AddFocusIfNeeded(pBG, true);
+	Entity *pSlots = pMenu->GetEntityByName("slots");
+	pSlots->RemoveAllEntities();
+	pSlots->GetVar("pos2d")->Set(CL_Vec2f(0, (float)(int)(MenuExtraY()/2)));
 
 	Entity *pButtonEntity;
 	float x = 80;
 	float yStart = 40;
 	float y = yStart;
-	float ySpacer = 50;
 
 	for (int i=0; i < C_SAVE_GAME_COUNT; i++)
 	{
 		if (i == 5) y = yStart;
 
-		SetupLoadButton(pBG, (int)x, &y, i);
+		SetupLoadButton(pSlots, (int)x, &y, i);
 	}
 
-	pButtonEntity = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(x), iPhoneMapY(y), "Back"); y += ySpacer;
+	pButtonEntity = CreateTextButtonEntity(pSlots, "Back", MenuColumnX(x), MenuSizeY(y), "Back");
 	pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&LoadMenuOnSelect);
-	//pButtonEntity->GetVar("alignment")->Set(uint32(ALIGNMENT_CENTER));
+}
+
+Entity * LoadMenuCreate(Entity *pParentEnt)
+{
+	Entity *pBG = CreateMenuBackground(pParentEnt, "LoadMenu");
+	AddFocusIfNeeded(pBG, true);
+
+	pBG->AddEntity(new Entity("slots"));
+	SetMenuLayout(pBG, LoadMenuLayout);
 
 	SlideScreen(pBG, true, 500);
 	return pBG;
 }
-

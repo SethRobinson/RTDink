@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "FPSControlComponent.h"
 #include "util/GLESUtils.h"
 #include "Entity/EntityUtils.h"
@@ -76,15 +77,15 @@ void FPSControlComponent::OnAdd(Entity *pEnt)
 		m_timeOfLastTouch = GetTick(TIMER_SYSTEM);
 		SetAlignmentEntity(m_pArrowEnt, ALIGNMENT_CENTER);
 		
-		CL_Vec2f vArrowPos = FlipXIfNeeded(iPhoneMap(CL_Vec2f(80, 240)));
+		CL_Vec2f vArrowPos = FlipXIfNeeded(CL_Vec2f((float)(int)MenuSizeX(80), MenuBottomY(240)));
 		if (IsIPAD())
 		{
 			if (IsInFlingMode())
 			{
-				vArrowPos = CL_Vec2f( FlipXIfNeeded(149-30), C_FLING_JOYSTICK_Y);
+				vArrowPos = CL_Vec2f( FlipXIfNeeded(149-30), C_FLING_JOYSTICK_Y+MenuExtraY());
 			} else
 			{
-				vArrowPos = FlipXIfNeeded(CL_Vec2f(137-20, 651-80));
+				vArrowPos = FlipXIfNeeded(CL_Vec2f(137-20, 651-80+MenuExtraY()));
 			}
 		}
 		
@@ -93,26 +94,6 @@ void FPSControlComponent::OnAdd(Entity *pEnt)
 		
 		m_vArrowImageSizeOver2 = m_pArrowEnt->GetVar("size2d")->GetVector2()/2;
 
-		//do some hacking to make the control-pad arrow look round on very landscaped displays.  The whole way
-		//dink does a fake video mode confuses everything, but it's done this way for.. reasons.
-		
-		float aspect = (float)GetOriginalScreenSizeX() / (float)GetOriginalScreenSizeY();
-		float fakeAspect = (float)GetScreenSizeX() / (float)GetScreenSizeY();
-		float aspectDiff = aspect - fakeAspect;
-
-#ifdef _DEBUG
-		LogMsg("X:%d  Y:%d aspect: %.2f fake aspect: %.2f Diff: %.2f", GetOriginalScreenSizeX(), GetOriginalScreenSizeY(), aspect,
-			fakeAspect, aspectDiff);
-#endif
-		
-		float amountToAddToY = aspectDiff - 0.4f;
-		float baseSize = 1.0f;
-
-		if (amountToAddToY > 0.1f)
-		{
-			SetScale2DEntity(m_pArrowEnt, CL_Vec2f(baseSize, baseSize+amountToAddToY));
-		}
-		
         VariantList vList;
 		OnOverEnd(&vList);
 	}

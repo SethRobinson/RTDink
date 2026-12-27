@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "OptionsMenu.h"
 #include "Entity/EntityUtils.h"
 #include "App.h"
@@ -345,17 +346,17 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 	Entity *pBG = pParent;
 
 	Entity *pEnt;
-	float y = iPhoneMapY(70);
-	float startX = iPhoneMapX(28);
-	float offsetX = iPhoneMapX(0);
-	float spacerX = iPhoneMapX(46);
-	float spacerY = iPhoneMapY(27.5);
+	float y = MenuSizeY(70);
+	float startX = MenuColumnX(28);
+	float offsetX = MenuSizeX(0);
+	float spacerX = MenuSizeX(46);
+	float spacerY = MenuSizeY(27.5);
 	float columnX = 140;
 
 	eFont fontID = FONT_SMALL;
 
 	//title at the top
-	pEnt = CreateTextLabelEntity(pBG, "title", GetScreenSizeXf()/2, iPhoneMapY(40), "Options");
+	pEnt = CreateTextLabelEntity(pBG, "title", GetScreenSizeXf()/2, MenuSizeY(40), "Options");
 	SetupTextEntity(pEnt, FONT_LARGE);
 	SetAlignmentEntity(pEnt, ALIGNMENT_CENTER);
 	string msg;
@@ -378,7 +379,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 	{
 
 		CL_Vec2f vTextBoxPos(startX, y);
-		CL_Vec2f vTextBounds(iPhoneMapX(434), iPhoneMapY(200));
+		CL_Vec2f vTextBounds(MenuColumnSizeX(434), MenuSizeY(200));
 
 		Entity* pEntTB = CreateTextBoxEntity(pBG, "", vTextBoxPos, vTextBounds, msg);
 		y += pEntTB->GetVar("size2d")->GetVector2().y;
@@ -394,17 +395,17 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 		pEnt = CreateTextButtonEntity(pBG, "vid_small", startX, y, "640X480");
 		pEnt->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
 		
-		pEnt = CreateTextButtonEntity(pBG, "vid_med", startX+350, y, "1024X768");
+		pEnt = CreateTextButtonEntity(pBG, "vid_med", startX+MenuColumnSizeX(164.0625f), y, "1024X768");
 		pEnt->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
 	
-		pEnt = CreateTextButtonEntity(pBG, "vid_big", startX+700, y, "1280X960");
+		pEnt = CreateTextButtonEntity(pBG, "vid_big", startX+MenuColumnSizeX(328.125f), y, "1280X960");
 		pEnt->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
 		y += spacerY;
 		pEnt = CreateTextButtonEntity(pBG, "vid_hd", startX, y, "1920X1080");
 		pEnt->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
 		
 
-		pEnt = CreateTextButtonEntity(pBG, "vid_uxga", startX + 350, y, "1600x1200");
+		pEnt = CreateTextButtonEntity(pBG, "vid_uxga", startX+MenuColumnSizeX(164.0625f), y, "1600x1200");
 		pEnt->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
 
 
@@ -418,7 +419,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 
 	pEnt = CreateTextLabelEntity(pBG, "", startX, y, "Controls:");
 	SetupTextEntity(pEnt,fontID);
-	offsetX =  iPhoneMapX(columnX);
+	offsetX =  MenuColumnX(columnX);
 	pEnt = CreateTextButtonEntity(pBG, "controls_0", offsetX, y, "Virtual Joypad", false);
 	SetupTextEntity(pEnt,fontID);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
@@ -462,7 +463,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 
 		//add the image to the right
 		CL_Sizef vCheckBoxSizeWithText = MeasureEntityAndChildren(pEnt).get_size();
-		offsetX = startX + vCheckBoxSizeWithText.width+iPhoneMapX(20);
+		offsetX = startX + vCheckBoxSizeWithText.width+MenuSizeX(20);
 
 		Entity *pAd = CreateOverlayButtonEntity(pBG, "sbeat_ad", "interface/sixtybeat_ad.rttex", offsetX, y+vCheckBoxSizeWithText.height/2);
 		pAd->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
@@ -495,7 +496,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 
 	pEnt = CreateTextLabelEntity(pBG, "", startX, y, "GUI Icons:");
 	SetupTextEntity(pEnt,fontID);
-	offsetX =  iPhoneMapX(columnX);
+	offsetX =  MenuColumnX(columnX);
 	pEnt = CreateTextButtonEntity(pBG, "buttons_0", offsetX, y, "Right side", false);
 	SetupTextEntity(pEnt,fontID);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
@@ -543,7 +544,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 	//fps limit
 	pEnt = CreateTextLabelEntity(pBG, "", startX, y, "Lock to 30 FPS:");
 	SetupTextEntity(pEnt,fontID);
-	offsetX =  iPhoneMapX(columnX);
+	offsetX =  MenuColumnX(columnX);
 	pEnt = CreateTextButtonEntity(pBG, "fps_limit_0", offsetX, y, "On", false);
 	SetupTextEntity(pEnt,fontID);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
@@ -563,7 +564,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 
 		pEnt = CreateTextLabelEntity(pBG, "", startX, y, "Audio:");
 		SetupTextEntity(pEnt,fontID);
-		offsetX =  iPhoneMapX(columnX);
+		offsetX =  MenuColumnX(columnX);
 		pEnt = CreateTextButtonEntity(pBG, "sound_1", offsetX, y, "On", false);
 		SetupTextEntity(pEnt,fontID);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
@@ -579,7 +580,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 	
 	//music vol slider
 	y += spacerY+iPhoneMapY2X(26);
-	EntityComponent *pSliderComp = CreateSlider(pBG, startX, y, iPhoneMapX(360), "interface/slider_button.rttex", "Min", "Music volume", "Max");
+	EntityComponent *pSliderComp = CreateSlider(pBG, startX, y, MenuColumnSizeX(360), "interface/slider_button.rttex", "Min", "Music volume", "Max");
 	
 	LogMsg("Music vol %.2f", GetApp()->GetVar("music_vol")->GetFloat());
 	
@@ -590,10 +591,10 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 	if (GetApp()->GetSystemNeedsTouchControls() || GetApp()->GetUsingTouchScreen())
 	{
 		y += spacerY+iPhoneMapY2X(36);
-		pSliderComp = CreateSlider(pBG, startX, y, iPhoneMapX(360), "interface/slider_button.rttex", "Min", "Game Interface Visibility", "Max");
+		pSliderComp = CreateSlider(pBG, startX, y, MenuColumnSizeX(360), "interface/slider_button.rttex", "Min", "Game Interface Visibility", "Max");
 		
 		//a thing to visually show them how much alpha they've set it too
-		Entity *pChest = CreateOverlayEntity(pBG, "options_inventory", ReplaceWithLargeInFileName("interface/iphone/button_inventory.rttex"),  startX+iPhoneMapX(363), y-iPhoneMapY(34));
+		Entity *pChest = CreateOverlayEntity(pBG, "options_inventory", ReplaceWithLargeInFileName("interface/iphone/button_inventory.rttex"),  startX+MenuColumnSizeX(363), y-MenuSizeY(34));
 		SetAlignmentEntity(pChest, ALIGNMENT_UPPER_LEFT);
 		UpdateOptionsGUI();
 
@@ -610,7 +611,7 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 		//smoothing
 		pEnt = CreateTextLabelEntity(pBG, "", startX, y, "Pic smoothing:");
 		SetupTextEntity(pEnt,fontID);
-		offsetX =  iPhoneMapX(columnX);
+		offsetX =  MenuColumnX(columnX);
 		pEnt = CreateTextButtonEntity(pBG, "smoothing_0", offsetX, y, "On", false);
 		SetupTextEntity(pEnt,fontID);
 		pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
@@ -634,21 +635,26 @@ void OptionsMenuAddScrollContent(Entity *pParent)
 	ResizeScrollBounds(&vList);
 }
 
+static void OptionsMenuLayout(Entity *pMenu, bool bScreenChanged)
+{
+	MoveMenuEntity(pMenu, "Back", MenuColumnX(5), MenuBottomY(BACK_BUTTON_Y));
+	if (!bScreenChanged) return;
+
+	CL_Vec2f vProgress = GetMenuScrollProgress(pMenu);
+	LayoutMenuScrollArea(pMenu);
+	OptionsMenuAddScrollContent(pMenu);
+	SetMenuScrollProgress(pMenu, vProgress);
+}
+
 Entity * OptionsMenuCreate( Entity *pParentEnt)
 {
-	Entity *pBG = CreateOverlayEntity(pParentEnt, "OptionsMenu", ReplaceWithDeviceNameInFileName("interface/iphone/bkgd_stone.rttex"), 0,0);
+	Entity *pBG = CreateMenuBackground(pParentEnt, "OptionsMenu");
 	AddFocusIfNeeded(pBG, true, 500);
 
 //add the header
 
-	CL_Vec2f vTextAreaPos = iPhoneMap(2,10);
-	float offsetFromBottom = iPhoneMapY(42);
-	float offsetFromRight = iPhoneMapY(0);
-
-	CL_Vec2f vTextAreaBounds = (GetScreenSize()- CL_Vec2f(offsetFromRight,offsetFromBottom))-vTextAreaPos;
 	Entity *pScroll = pBG->AddEntity(new Entity("scroll"));
-	pScroll->GetVar("pos2d")->Set(vTextAreaPos);
-	pScroll->GetVar("size2d")->Set(vTextAreaBounds);
+	LayoutMenuScrollArea(pBG);
 	pScroll->AddComponent(new TouchHandlerComponent);
 
 	EntityComponent *pFilter = pScroll->AddComponent(new FilterInputComponent);
@@ -665,8 +671,7 @@ Entity * OptionsMenuCreate( Entity *pParentEnt)
 	pClip->GetVar("clipMode")->Set(uint32(RenderClipComponent::CLIP_MODE_BOTTOM));
 	*/
 
-	Entity *pOverlay = CreateOverlayEntity(pBG, "", ReplaceWithDeviceNameInFileName("interface/iphone/bg_stone_overlay.rttex"), 0, GetScreenSizeYf()); 
-	SetAlignmentEntity(pOverlay, ALIGNMENT_DOWN_LEFT);
+	CreateMenuBottomBar(pBG);
 	
 	OptionsMenuAddScrollContent(pBG);
 	//	ZoomFromPositionEntity(pBG, CL_Vec2f(0, -GetScreenSizeYf()), 500);
@@ -677,11 +682,12 @@ Entity * OptionsMenuCreate( Entity *pParentEnt)
 
 	eFont fontID = FONT_SMALL;
 
-	pEnt = CreateTextButtonEntity(pBG, "Back", iPhoneMapX(5), iPhoneMapY(BACK_BUTTON_Y), "Back", false);
+	pEnt = CreateTextButtonEntity(pBG, "Back", 0, 0, "Back", false);
 	pEnt->GetFunction("OnButtonSelected")->sig_function.connect(&OptionsMenuOnSelect);
 	SetupTextEntity(pEnt, fontID);
 	AddHotKeyToButton(pEnt, VIRTUAL_KEY_BACK);
 
+	SetMenuLayout(pBG, OptionsMenuLayout);
 	ZoomFromPositionEntity(pBG, CL_Vec2f( GetScreenSizeXf(),0), 500);
 
 	return pBG;

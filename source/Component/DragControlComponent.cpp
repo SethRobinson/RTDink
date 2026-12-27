@@ -1,4 +1,5 @@
 #include "PlatformPrecomp.h"
+#include "GUI/MenuLayout.h"
 #include "DragControlComponent.h"
 #include "util/GLESUtils.h"
 #include "Entity/EntityUtils.h"
@@ -32,39 +33,12 @@ void DragControlComponent::OnAdd(Entity *pEnt)
 	EntityComponent::OnAdd(pEnt);
 	m_pPos2d = &GetParent()->GetVar("pos2d")->GetVector2();
 	m_pSize2d = &GetParent()->GetVar("size2d")->GetVector2();
-	if (IsIPAD())
-	{
-		*m_pPos2d =(CL_Vec2f(0,29));
-	} else
-	{
-		*m_pPos2d = (iPhoneMap(0,29));
-	}
-	
-	
-	
-	//fit the active area to match the active dink screen layout
-	if (g_dglo.GetActiveView() != DinkGlobals::VIEW_ZOOMED && IsDrawingDinkStatusBar())
-	{
-		if (IsIPAD())
-		{
-			*m_pSize2d = CL_Vec2f(865, 584);
-		} else
-		{
-			*m_pSize2d = iPhoneMap(380, 237);
-		}
+	*m_pPos2d = CL_Vec2f(0, (float)(int)MenuSizeY(29));
 
-	} else
-	{
-		if (IsIPAD())
-		{
-			*m_pSize2d = CL_Vec2f(866, 715);
+	//fit the active area to match the active dink screen layout, leaving room for the icons at the side
+	bool bStatusBar = g_dglo.GetActiveView() != DinkGlobals::VIEW_ZOOMED && IsDrawingDinkStatusBar();
+	*m_pSize2d = CL_Vec2f(MenuExtraX() + MenuSizeX(380), MenuExtraY() + MenuSizeY(bStatusBar ? 237.0f : 286.0f));
 
-		} else
-		{
-			*m_pSize2d = iPhoneMap(380, 286);
-		}
-	}
-	
 	if (GetApp()->GetIconsOnLeft())
 	{
 		m_pPos2d->x += GetScreenSizeXf()-m_pSize2d->x;

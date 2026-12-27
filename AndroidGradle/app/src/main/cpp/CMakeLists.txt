@@ -102,7 +102,7 @@ ${APP}/App.cpp ${APP}/AutoTester.cpp ${APP}/Component/ActionButtonComponent.cpp 
 ${APP}/Component/FPSControlComponent.cpp ${APP}/Component/InventoryComponent.cpp ${APP}/dink/dink.cpp ${APP}/dink/FFReader.cpp ${APP}/dink/misc_util.cpp ${APP}/dink/ScriptAccelerator.cpp 
 ${APP}/video_gl.cpp 
 ${APP}/GUI/AboutMenu.cpp ${APP}/GUI/BrowseMenu.cpp ${APP}/GUI/DebugMenu.cpp ${APP}/GUI/DMODInstallMenu.cpp 
-${APP}/GUI/EnterURLMenu.cpp ${APP}/GUI/DMODMenu.cpp ${APP}/GUI/GameMenu.cpp ${APP}/GUI/LoadMenu.cpp ${APP}/GUI/LogMenu.cpp ${APP}/GUI/MainMenu.cpp ${APP}/GUI/OptionsMenu.cpp 
+${APP}/GUI/EnterURLMenu.cpp ${APP}/GUI/MenuLayout.cpp ${APP}/GUI/DMODMenu.cpp ${APP}/GUI/GameMenu.cpp ${APP}/GUI/LoadMenu.cpp ${APP}/GUI/LogMenu.cpp ${APP}/GUI/MainMenu.cpp ${APP}/GUI/OptionsMenu.cpp 
 ${APP}/GUI/PauseMenu.cpp ${APP}/GUI/PopUpMenu.cpp ${APP}/GUI/QuickTipMenu.cpp ${APP}/GUI/ReadTextMenu.cpp ${APP}/GUI/ExpiredMenu.cpp 
 
         )

@@ -184,6 +184,9 @@
     <ClCompile Include="..\source\GUI\DMODMenu.cpp">
       <Filter>source\GUI</Filter>
     </ClCompile>
+    <ClCompile Include="..\source\GUI\MenuLayout.cpp">
+      <Filter>source\GUI</Filter>
+    </ClCompile>
     <ClCompile Include="..\source\GUI\EnterURLMenu.cpp">
       <Filter>source\GUI</Filter>
     </ClCompile>
@@ -865,6 +868,9 @@
       <Filter>source\GUI</Filter>
     </ClInclude>
     <ClInclude Include="..\source\GUI\DMODMenu.h">
+      <Filter>source\GUI</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\GUI\MenuLayout.h">
       <Filter>source\GUI</Filter>
     </ClInclude>
     <ClInclude Include="..\source\GUI\EnterURLMenu.h">
