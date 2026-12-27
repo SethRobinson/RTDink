@@ -21,6 +21,13 @@
 #include "dink/FFReader.h"
 #include <cstdio>
 #include <cstring>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if !defined(RTLINUX) && (!defined(__APPLE__) || TARGET_OS_IPHONE == 1)
+#define RT_AUTOTEST_USES_FMOD //same platforms App.cpp uses AudioManagerFMOD on, the others use SDL
+#include "Audio/AudioManagerFMODStudio.h"
+#endif
 #ifdef PLATFORM_HTML5
 #include <emscripten.h>
 #endif
@@ -36,6 +43,7 @@ enum eAutoTestStep
 	STEP_INACTIVE = 0,
 	STEP_WAIT_MAINMENU,
 	STEP_SHOT_MAINMENU,
+	STEP_AUDIO_CHECK,
 	STEP_OPEN_DMOD_MENU,
 	STEP_OPEN_BROWSER,
 	STEP_START_BROWSER_INSTALL,
@@ -74,7 +82,8 @@ const char *TEST_SCRIPT_TEXT = "SCRIPT_TEXT";
 const char *TEST_DIRFF = "DIR_FF";
 const char *TEST_STATE = "STATE_ROUNDTRIP";
 const char *TEST_WARP = "WARP_ANIMATED";
-const int TOTAL_HEADLINE_TESTS = 13;
+const char *TEST_AUDIO = "AUDIO_PLAYBACK";
+const int TOTAL_HEADLINE_TESTS = 14;
 
 //WARP_ANIMATED: where the test warp leads (on the same screen), and the map slot it uses
 const int AUTOTEST_WARP_X = 300;
@@ -1101,7 +1110,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_newgame.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 8"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS
+	AppendToResults("AUTOTEST_VERSION: 9"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS, 9 AUDIO_PLAYBACK
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
@@ -1247,6 +1256,142 @@ static bool StepTimedOut(unsigned int timeoutMS)
 	return GetTick() >= s_stepStartMS + timeoutMS;
 }
 
+//AUDIO_PLAYBACK: plays one file of each kind the game uses (a wav as a sound effect, an ogg and a midi as looping music),
+//one after the other. Each must be playing after a moment, and where the game uses FMOD its level meter must have seen a
+//signal, so a file that loads but plays as silence fails too. The meter reads before the volume is applied, the player's
+//volume settings don't matter.
+struct AudioCheckFile
+{
+	const char *pName;
+	bool bMusic;
+};
+
+static const AudioCheckFile s_audioCheckFiles[] =
+{
+	{"dink/sound/save.wav", false},
+	{"dink/sound/9.ogg", true},
+	{"dink/sound/10.mid", true}, //has a note right at the start
+};
+
+const unsigned int AUDIO_CHECK_LISTEN_MS = 800;
+const float AUDIO_CHECK_MIN_PEAK = 0.01f;
+
+static int s_audioFile = 0;
+static AudioHandle s_audioHandle = AUDIO_HANDLE_BLANK;
+static unsigned int s_audioStartMS = 0;
+static float s_audioPeak = 0;
+static bool s_bAudioOK = true;
+static bool s_bAudioOldSound = true;
+static bool s_bAudioOldMusic = true;
+static string s_audioDetail;
+
+static void UpdateAudioPeak()
+{
+#ifdef RT_AUTOTEST_USES_FMOD
+	FMOD::DSP *pDSP = NULL;
+	if (s_audioHandle == AUDIO_HANDLE_BLANK) return;
+	if (((FMOD::Channel*)s_audioHandle)->getDSP(FMOD_CHANNELCONTROL_DSP_HEAD, &pDSP) != FMOD_OK || !pDSP) return;
+
+	FMOD_DSP_METERING_INFO info;
+	memset(&info, 0, sizeof(info));
+	pDSP->setMeteringEnabled(true, false);
+	if (pDSP->getMeteringInfo(&info, NULL) != FMOD_OK) return;
+
+	for (int i = 0; i < info.numchannels && i < 32; i++)
+	{
+		if (info.peaklevel[i] > s_audioPeak) s_audioPeak = info.peaklevel[i];
+	}
+#endif
+}
+
+//true when the check is over (and its result recorded)
+static bool UpdateAudioCheck()
+{
+	AudioManager *pAudio = GetAudioManager();
+	const int fileCount = sizeof(s_audioCheckFiles) / sizeof(s_audioCheckFiles[0]);
+
+	if (!s_bStepEntryDone)
+	{
+		s_bStepEntryDone = true;
+		s_audioFile = 0;
+		s_audioStartMS = 0;
+		s_bAudioOK = true;
+		s_bAudioOldSound = pAudio->GetSoundEnabled();
+		s_bAudioOldMusic = pAudio->GetMusicEnabled();
+#ifdef PLATFORM_HTML5
+		//FMOD starts its web audio output on the page's first click and nobody clicks here, so send it one. (A real browser
+		//also wants the click to come from the player, TestHTML5.ps1 turns that rule off)
+		EM_ASM({ window.dispatchEvent(new Event("click")); });
+#endif
+		pAudio->SetSoundEnabled(true);
+		pAudio->SetMusicEnabled(true);
+		s_audioDetail = pAudio->GetAudioSystemName();
+
+#ifdef RT_AUTOTEST_USES_FMOD
+		unsigned int version = 0;
+		FMOD_OUTPUTTYPE output = FMOD_OUTPUTTYPE_UNKNOWN;
+		FMOD::System *pSystem = ((AudioManagerFMOD*)pAudio)->GetSystem();
+
+		if (!pSystem || pSystem->getVersion(&version) != FMOD_OK || pSystem->getOutput(&output) != FMOD_OK)
+		{
+			s_audioDetail += " not running";
+			s_bAudioOK = false;
+			s_audioFile = fileCount;
+		}
+		else
+		{
+			char st[64];
+			snprintf(st, sizeof(st), " %x.%02x.%02x, output type %d", version >> 16, (version >> 8) & 0xff, version & 0xff, (int)output);
+			s_audioDetail += st;
+		}
+#endif
+	}
+
+#ifdef PLATFORM_HTML5
+	if (GetTick() < s_stepStartMS + 2000) return false; //the output loads in the background after the click
+#endif
+
+	if (s_audioFile < fileCount)
+	{
+		const AudioCheckFile &file = s_audioCheckFiles[s_audioFile];
+
+		if (s_audioStartMS == 0)
+		{
+			s_audioPeak = 0;
+			s_audioHandle = pAudio->Play(file.pName, file.bMusic, file.bMusic);
+			s_audioStartMS = GetTick();
+			UpdateAudioPeak(); //turns the meter on
+			return false;
+		}
+
+		UpdateAudioPeak();
+		if (GetTick() < s_audioStartMS + AUDIO_CHECK_LISTEN_MS) return false;
+
+		bool bOK = s_audioHandle != AUDIO_HANDLE_BLANK && pAudio->IsPlaying(s_audioHandle);
+		s_audioDetail += string(", ") + file.pName + (bOK ? " playing" : " NOT PLAYING");
+#ifdef RT_AUTOTEST_USES_FMOD
+		if (s_audioPeak < AUDIO_CHECK_MIN_PEAK) bOK = false;
+		char st[64];
+		snprintf(st, sizeof(st), " (peak %.3f%s)", s_audioPeak, s_audioPeak < AUDIO_CHECK_MIN_PEAK ? ", SILENT" : "");
+		s_audioDetail += st;
+#endif
+		if (!bOK) s_bAudioOK = false;
+
+		if (file.bMusic) pAudio->StopMusic();
+		else if (s_audioHandle != AUDIO_HANDLE_BLANK) pAudio->Stop(s_audioHandle);
+
+		s_audioHandle = AUDIO_HANDLE_BLANK;
+		s_audioStartMS = 0;
+		s_audioFile++;
+		return false;
+	}
+
+	pAudio->SetMusicEnabled(s_bAudioOldMusic);
+	pAudio->SetSoundEnabled(s_bAudioOldSound);
+	RecordTestResult(TEST_AUDIO, s_bAudioOK, s_audioDetail);
+	return true;
+}
+
 void AutoTesterUpdate()
 {
 	if (!s_bActive || s_step == STEP_INACTIVE || s_step == STEP_DONE) return;
@@ -1292,7 +1437,7 @@ void AutoTesterUpdate()
 			string f = s_outDir + "autotest_mainmenu.png";
 			bool bOK = s_screenshotError.empty() && GetFileSizeBytes(f) > 0;
 			RecordTestResult(TEST_MAINMENU_SHOT, bOK, bOK ? f : s_screenshotError);
-			SetStep(STEP_OPEN_DMOD_MENU);
+			SetStep(STEP_AUDIO_CHECK);
 			break;
 		}
 
@@ -1300,6 +1445,14 @@ void AutoTesterUpdate()
 		{
 			RecordTestResult(TEST_MAINMENU_SHOT, false, "screenshot never got written");
 			s_pendingScreenshotFile.clear();
+			SetStep(STEP_AUDIO_CHECK);
+		}
+		break;
+
+	case STEP_AUDIO_CHECK:
+
+		if (UpdateAudioCheck())
+		{
 			SetStep(STEP_OPEN_DMOD_MENU);
 		}
 		break;

@@ -69,7 +69,7 @@ plays a throwaway DinkC test DMOD (below), deletes everything it installed
 (saves/continue state are preserved via backup+restore), writes
 `autotest/autotest_results.txt` plus `autotest_mainmenu.png` /
 `autotest_newgame.png` in the save dir, and quits.
-The results file is the authoritative pass/fail channel (`SUMMARY: PASS (13/13)`
+The results file is the authoritative pass/fail channel (`SUMMARY: PASS (14/14)`
 on the last line; the process exit code is always 0). Implementation:
 `source/AutoTester.cpp` state machine, hooked from `App::Update`/`App::Draw`;
 the two test DMODs are constants at the top of that file (browser test looks
@@ -90,6 +90,14 @@ file. To cover a new engine fix, add a check there (the header says how).
 A stale `autotest_dinkc` folder from a crashed run is removed at startup
 only if its `dmod.diz` is the autotest's own. A deliberately broken check
 was confirmed to turn the run into `SUMMARY: FAIL`.
+
+`AUDIO_PLAYBACK` (December 2026, results version 9) plays a wav, an ogg and a
+midi on the main menu. Each must be playing after 0.8 seconds, and on the FMOD
+platforms its level meter must have seen a signal, so silence fails too. The
+result line has the FMOD version, the output type and the peaks. On Mac and
+Linux (SDL2_mixer) it only checks that the sound is playing. On the web
+FMOD makes no sound until the first click on the page (same with 2.02), so the
+check sends the page a click event first.
 
 `BMP_DECODE` (December 2026, issue #12; called `BMP32_DECODE` before
 results version 4) builds twelve 2x2 BMPs in memory and loads each through
@@ -404,6 +412,35 @@ have wanted.
   flatpak runtime's libcurl, and the macOS and HTML5 builds don't use
   libcurl at all.
 
+### FMOD (updated December 27, 2026: 2.03.16)
+
+- Windows, web, Android and iOS play audio through FMOD Engine
+  (`AudioManagerFMODStudio`); Mac and Linux use SDL2_mixer. Was 2.02.06/07
+  from 2022. No code changes were needed. 2.04 was still "Early Access".
+- Download from https://fmod.com/download#fmodengine (needs Seth's login; the
+  browser may put up a native Save dialog per file, which only he can click).
+  Every copy is gitignored and replaced by hand. Unpack, don't install: 7-Zip opens the Windows exe, the
+  iOS dmg has to be mounted on the Mac. Copy `api` and `doc` to:
+  - Windows: `..\shared\win\fmodstudio`, then `api\core\lib\x64\fmod.dll`
+    to `bin\fmod.dll`.
+  - Web: `..\shared\html5\fmodstudio`. Since 2.03 the library is in
+    `api/studio/lib/w32` (there is no `upstream` folder anymore).
+  - Android, TWO folders: `..\shared\android\optional_src\libs\f` (RTDink
+    links the .so from here) and `...\libs\fmodstudio` (the headers come from
+    here; other apps use its .so too). Keep the tracked placeholder txt. Also
+    `api\core\lib\fmod.jar` to `AndroidGradle\app\libs\fmod.jar`.
+  - iOS: `/Users/Seth/dev/Frameworks/fmodios` on the Mac.
+  Set the files' modified time to now, or MSBuild won't relink.
+- Other Proton apps link the same shared folders: after their next build they
+  need the new `fmod.dll` in their own `bin` (and Android apps the new
+  `fmod.jar`). An exe refuses to start its audio with a DLL older than the
+  headers it was built with (`AudioManagerFMOD::Init`).
+- The old versions are in `D:\projects\proton\fmod_old` (and
+  `bin\fmod_2.02.06.dll`, and `fmodios_20207` on the Mac) until 2.09 is out.
+- When comparing FMOD versions with a test program, set the same
+  `setDSPBufferSize` in both (the defaults differ) and play MIDIs in real time
+  (with the non-realtime output, a MIDI that starts with a rest stays silent).
+
 ### Flatpak (`script\BuildFlatpak.bat [x86_64|aarch64] [local]`)
 
 - Builds remotely on the `glados` Linux box over ssh. By default it pushes
@@ -600,10 +637,9 @@ The store builds go out by hand (nothing here uploads them):
      notice, which takes the first Back press; `adb shell settings put
      secure immersive_mode_confirmations confirmed` marks it seen.
    - Native libraries must be 16 KB page aligned for updates from
-     February 1, 2027. `libRTAndroidApp.so` is (`-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON`
-     in `app/build.gradle`, NDK r27); `libfmod.so` from proton's
-     `shared/android/optional_src/libs/f` (FMOD, March 2022) is not, and
-     only a newer FMOD Engine release from fmod.com fixes it. Check with
+     February 1, 2027. Both are since December 27, 2026: `libRTAndroidApp.so`
+     (`-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON` in `app/build.gradle`, NDK
+     r27) and `libfmod.so` (FMOD 2.03.16; the 2022 one wasn't). Check with
      `llvm-readelf -lW` on the libs in the APK: every LOAD align must be
      0x4000.
 
@@ -622,6 +658,9 @@ changes.
 
 ### HTML5 / web version (`html5\`, verified October 2026)
 
+- Start the build from PowerShell or cmd, not Git Bash: emsdk sees `SHELL`,
+  prints bash commands instead of setting the variables, and the script stops
+  with the misleading "You need the environmental EMSCRIPTEN_ROOT set".
 - Builds with Emscripten 6.0.3 from `d:\pro\emsdk` (`EMSCRIPTEN_ROOT`, set by
   proton's `base_setup.bat`). Build: `html5\build_release.bat nopause`; then
   `html5\UploadToWebsite.bat` uploads to `rtsoft@rtsoft.com:www/web/dink/`
@@ -679,8 +718,7 @@ changes.
   crashes like that, build with `--profiling-funcs -sSTACK_OVERFLOW_CHECK=2`.
 - Emscripten 6 port notes: needs `-s USE_SDL=1` (SDL 1.x shim no longer
   default), `-s INITIAL_MEMORY` (was TOTAL_MEMORY); `PRECISE_F32`,
-  `--ignore-dynamic-linking`, `--memory-init-file` are gone. The ancient
-  prebuilt `fmodstudioL_wasm.a` still links fine under 6.0.3.
+  `--ignore-dynamic-linking`, `--memory-init-file` are gone.
 - After a web deploy, copy the deployed files over `d:\website\web\dink\`
   (the local mirror of rtsoft.com) so the website repo can't clobber the game
   on its next site deploy; see the Feature Index in `d:\website\AGENTS.md`.

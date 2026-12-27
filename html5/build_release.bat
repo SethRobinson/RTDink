@@ -180,16 +180,16 @@ call emcc %CUSTOM_FLAGS% %INCLUDE_DIRS% ^
 %ZLIB_SRC% %JPG_SRC% %PNG_SRC% %PARTICLE_SRC% -r -o temp.o
 if errorlevel 1 exit /b 1
 
-:../../shared/html5/fmodstudio/api/studio/lib/upstream/wasm/fmodstudioL.wasm
-:../../shared/html5/fmodstudio/api/studio/lib/upstream/js/fmodstudioL.js
-:../../shared/html5/fmodstudio/api/studio/lib/upstream/w32/fmodstudioL.a
+:../../shared/html5/fmodstudio/api/studio/lib/wasm/fmodstudioL.wasm
+:../../shared/html5/fmodstudio/api/studio/lib/js/fmodstudioL.js
+:../../shared/html5/fmodstudio/api/studio/lib/w32/fmodstudioL.a
 :fmodstudioL.js.mem
 
 
 :Don't add --use-preload-plugins: it decodes audio via audio elements which hang on iOS Safari (no
 :canplaythrough before a user gesture).
 call emcc %CUSTOM_FLAGS% %INCLUDE_DIRS% ^
-%APP_SRC% %SRC% %COMPONENT_SRC% temp.o ../../shared/html5/fmodstudio/api/studio/lib/upstream/w32/fmodstudioL_wasm.a --exclude-file .svn ^
+%APP_SRC% %SRC% %COMPONENT_SRC% temp.o ../../shared/html5/fmodstudio/api/studio/lib/w32/fmodstudioL_wasm.a --exclude-file .svn ^
 --preload-file ../bin/interface@interface/ --preload-file ../bin/audio@audio/ --preload-file ../bin/dink_html5@dink/ --js-library %SHARED%\html5\SharedJSLIB.js -lidbfs.js -o %APP_NAME%.%FINAL_EXTENSION%
 if errorlevel 1 exit /b 1
 
