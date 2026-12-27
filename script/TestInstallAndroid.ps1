@@ -74,6 +74,7 @@ function Invoke-Game([string]$parms, [string]$saveAs) {
     if (-not (Test-Path -LiteralPath $keep)) { New-Item -ItemType Directory -Path $keep | Out-Null }
     Invoke-Adb 'shell', 'am', 'force-stop', $package | Out-Null
     Invoke-Adb 'shell', 'rm', '-f', "$remoteFiles/autotest/autotest_results.txt" | Out-Null
+    Invoke-Adb 'shell', 'input', 'keyevent', 'KEYCODE_WAKEUP' | Out-Null   # the game pauses while the screen is off
     Invoke-Adb 'shell', 'am', 'start', '-n', "$package/$activity", '--es', 'parms', "'$parms'" | Out-Null
 
     $deadline = (Get-Date).AddSeconds($TimeoutSec)

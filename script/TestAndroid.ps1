@@ -76,6 +76,7 @@ try
     foreach ($a in $artifacts) { Invoke-Adb shell rm -f "$extDir/$a" 2>$null | Out-Null }
 
     Write-Host "Running the autotest on the device (~2-3 minutes)..."
+    Invoke-Adb shell input keyevent KEYCODE_WAKEUP | Out-Null   # the game pauses while the screen is off
     Invoke-Adb shell am start -n "$Package/$activity" --es parms "'-autotest'" | Out-Null
 
     $deadline = (Get-Date).AddSeconds($TimeoutSec)

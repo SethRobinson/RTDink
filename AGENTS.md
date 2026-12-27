@@ -92,6 +92,9 @@ hours of play, which made every wait time out at once (December 2026).
 Save slots (`save*.dat`) load across versions, state files (Continue,
 quicksave, autosave) don't: anything below `SAVE_FORMAT_VERSION` (3.3 since
 March 2025, so 2.08 and later) is refused with "Probably an older version".
+The update from the real 2.08 (installer in `D:\website\dink\`) was tested by hand
+on Windows on December 27, 2026: 2.09 installed over it continued its session
+and loaded its save slot.
 
 Batch files that call a `.ps1`: save `%~dp0` before any `shift` (it moves `%0`
 too) and test the result with `if not "%ERRORLEVEL%"=="0"`, not `if errorlevel
@@ -169,7 +172,9 @@ was confirmed to turn the run into `SUMMARY: FAIL`.
 midi on the main menu. Each must be playing after 0.8 seconds, and on the FMOD
 platforms its level meter must have seen a signal, so silence fails too. The
 result line has the FMOD version, the output type and the peaks. On Mac and
-Linux (SDL2_mixer) it only checks that the sound is playing. On the web
+Linux (SDL2_mixer) it only checks that the sound is playing, and that asking
+about music that was already stopped is safe (it crashed the Mac game when a
+window took the focus during the test, fixed in proton December 27, 2026). On the web
 FMOD makes no sound until the first click on the page (same with 2.02), so the
 check sends the page a click event first.
 
@@ -564,8 +569,9 @@ have wanted.
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
-  needs newer proton); it now points at `1a90d0c`
-  (the screen that fits any shape, which the menus need; before that `73c745a`
+  needs newer proton); it now points at `fd8a9a4`
+  (SDL audio fix; `1a90d0c` has the screen that fits any shape, which the
+  menus need; before that `73c745a`
   for the image loader checks and `74b3c05` for `PACKED_DECODE` and the
   reworked archive reader). The Mac
   and iOS builds take proton from GitHub too (the pinned commit is there
@@ -610,7 +616,10 @@ have wanted.
   Corporation (7DA5SJEYK8)` (the old team MK4EZB35P7 found in ancient configs
   is dead). Over ssh the login keychain shows up locked; the package script
   unlocks it with the password read from `~/.rtdink_keychain_pass` on the Mac
-  (chmod 600, never committed anywhere).
+  (chmod 600, never committed anywhere). Never call `security
+  set-keychain-settings` on it: that setting stays, and until December 27, 2026
+  the script made the keychain lock itself after 2 hours and on sleep, so macOS
+  kept asking for the password ("sharingd wants to use the login keychain").
 - Notarization reuses the `patchy-notary` notarytool keychain profile that
   was set up for the Patchy project (the credentials are Apple ID + team, not
   app specific). Override with the NOTARY_PROFILE env var if needed.

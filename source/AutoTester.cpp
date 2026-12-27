@@ -1325,9 +1325,11 @@ static const AudioCheckFile s_audioCheckFiles[] =
 };
 
 const unsigned int AUDIO_CHECK_LISTEN_MS = 800;
+const int AUDIO_CHECK_TRIES = 3;
 const float AUDIO_CHECK_MIN_PEAK = 0.01f;
 
 static int s_audioFile = 0;
+static int s_audioTries = 0;
 static AudioHandle s_audioHandle = AUDIO_HANDLE_BLANK;
 static unsigned int s_audioStartMS = 0;
 static float s_audioPeak = 0;
@@ -1365,6 +1367,7 @@ static bool UpdateAudioCheck()
 	{
 		s_bStepEntryDone = true;
 		s_audioFile = 0;
+		s_audioTries = 0;
 		s_audioStartMS = 0;
 		s_bAudioOK = true;
 		s_bAudioOldSound = pAudio->GetSoundEnabled();
@@ -1426,10 +1429,26 @@ static bool UpdateAudioCheck()
 		snprintf(st, sizeof(st), " (peak %.3f%s)", s_audioPeak, s_audioPeak < AUDIO_CHECK_MIN_PEAK ? ", SILENT" : "");
 		s_audioDetail += st;
 #endif
-		if (!bOK) s_bAudioOK = false;
-
 		if (file.bMusic) pAudio->StopMusic();
 		else if (s_audioHandle != AUDIO_HANDLE_BLANK) pAudio->Stop(s_audioHandle);
+
+		//an old music handle must be answered with no, not with a crash (it is a freed pointer with SDL_mixer)
+		if (file.bMusic && s_audioHandle != AUDIO_HANDLE_BLANK && pAudio->IsPlaying(s_audioHandle))
+		{
+			s_audioDetail += " (still playing after StopMusic)";
+			s_bAudioOK = false;
+		}
+
+		//losing or getting the focus starts the music again with a new handle, that isn't a failure
+		if (!bOK && ++s_audioTries < AUDIO_CHECK_TRIES)
+		{
+			s_audioDetail += ", trying again";
+			s_audioHandle = AUDIO_HANDLE_BLANK;
+			s_audioStartMS = 0;
+			return false;
+		}
+		s_audioTries = 0;
+		if (!bOK) s_bAudioOK = false;
 
 		s_audioHandle = AUDIO_HANDLE_BLANK;
 		s_audioStartMS = 0;

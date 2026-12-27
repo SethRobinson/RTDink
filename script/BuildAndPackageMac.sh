@@ -57,8 +57,9 @@ if [ "$IDENTITY" != "-" ] && ! security show-keychain-info "$LOGIN_KEYCHAIN" >/d
         security unlock-keychain "$LOGIN_KEYCHAIN"
     fi
 fi
-# Keep it unlocked for the duration of the build (timestamps + notarize can be slow)
-security set-keychain-settings -lut 7200 "$LOGIN_KEYCHAIN" 2>/dev/null || true
+# Don't call "security set-keychain-settings" here: it stays after the build. This script used to
+# set a lock after 2 hours and on sleep, and macOS then asked for the password at random times
+# ("sharingd wants to use the login keychain").
 
 # ---------- build ----------
 echo "[1/7] Building Release (universal)..."
