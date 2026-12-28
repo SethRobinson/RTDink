@@ -19,6 +19,7 @@ REM    nowin      skip the Windows game runs (unit tests still run)
 REM
 REM  Unit tests (no game build needed):
 REM    dinkc_goto     tests\dinkc_goto.cpp, built with MSVC
+REM    touch_stick    tests\touch_stick.cpp (the on-screen joypad), MSVC
 REM    dmod_cleanup   tests\dmod_cleanup.cpp, built with MSVC, run
 REM                   against a fresh folder in testruns\unit\fixtures
 REM    archive_safety proton's tests\archive_safety.cpp (the .dmod
@@ -96,6 +97,32 @@ if "%HAVE_CL%"=="1" (
 	)
 ) else (
 	call :record dinkc_goto FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: touch_stick ----
+if "%HAVE_CL%"=="1" (
+	cl /nologo /EHsc /W3 /WX /Fe"%UNIT_DIR%\touch_stick.exe" /Fo"%UNIT_DIR%\\" "%RTDINK%\tests\touch_stick.cpp" > "%UNIT_DIR%\touch_stick_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record touch_stick FAIL "build failed, see testruns\unit\touch_stick_build.txt"
+	) else (
+		"%UNIT_DIR%\touch_stick.exe" > "%UNIT_DIR%\touch_stick.txt" 2>&1
+		if errorlevel 1 (call :record touch_stick FAIL "see testruns\unit\touch_stick.txt") else (call :record touch_stick PASS "")
+	)
+) else (
+	call :record touch_stick FAIL "MSVC not found at %VCVARS%"
+)
+
+REM ---- unit: wasd_keys ----
+if "%HAVE_CL%"=="1" (
+	cl /nologo /EHsc /W3 /WX /Fe"%UNIT_DIR%\wasd_keys.exe" /Fo"%UNIT_DIR%\\" "%RTDINK%\tests\wasd_keys.cpp" > "%UNIT_DIR%\wasd_keys_build.txt" 2>&1
+	if errorlevel 1 (
+		call :record wasd_keys FAIL "build failed, see testruns\unit\wasd_keys_build.txt"
+	) else (
+		"%UNIT_DIR%\wasd_keys.exe" > "%UNIT_DIR%\wasd_keys.txt" 2>&1
+		if errorlevel 1 (call :record wasd_keys FAIL "see testruns\unit\wasd_keys.txt") else (call :record wasd_keys PASS "")
+	)
+) else (
+	call :record wasd_keys FAIL "MSVC not found at %VCVARS%"
 )
 
 REM ---- unit: dmod_cleanup ----

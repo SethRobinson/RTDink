@@ -3,6 +3,7 @@
 #include "Entity/EntityUtils.h"
 #include "Renderer/SurfaceAnim.h"
 #include "BaseApp.h"
+#include "dink/dink.h"
 
 float MenuExtraX() { return rt_max(0.0f, GetScreenSizeXf() - C_MENU_SCREEN_X); }
 float MenuExtraY() { return rt_max(0.0f, GetScreenSizeYf() - C_MENU_SCREEN_Y); }
@@ -19,6 +20,26 @@ static float GetColumnWidth()
 float MenuColumnSizeX(float x) { return (int)(x*GetColumnWidth())/480.0f; }
 float MenuColumnX(float x) { return (float)(int)((GetScreenSizeXf() - GetColumnWidth())/2) + MenuColumnSizeX(x); }
 float MenuBottomY(float y) { return GetScreenSizeYf() - C_MENU_SCREEN_Y + MenuSizeY(y); }
+
+float MenuSideInset()
+{
+	rtRectf r = GetScreenSafeInsets();
+	return ceilf(rt_max(r.left, r.right));
+}
+float MenuTopInset() { return ceilf(GetScreenSafeInsets().top); }
+
+static boost::signals2::signal<void ()> g_sigInsetsChanged;
+
+void UpdateMenuInsets()
+{
+	static CL_Vec2f s_vLast(0, 0);
+	CL_Vec2f vNow(MenuSideInset(), MenuTopInset());
+	if (vNow == s_vLast) return;
+	s_vLast = vNow;
+	LogMsg("The camera and corners need %.0f at the sides and %.0f at the top", vNow.x, vNow.y);
+	g_dglo.m_bForceControlsRebuild = true;
+	g_sigInsetsChanged();
+}
 
 float MenuBarExtraX() { return (float)(int)rt_min(MenuExtraX()*0.6f, 420.0f); }
 float MenuBarX(float x) { return (float)(int)((MenuExtraX() - MenuBarExtraX())/2) + MenuSizeX(x); }
@@ -121,11 +142,32 @@ private:
 				}
 				else
 				{
-					m_pTex->BlitScaledAnim(vPos.x + x, vPos.y + startY - row*vSize.y, *m_pFrameX, *m_pFrameY, CL_Vec2f(1,1),
-						ALIGNMENT_UPPER_LEFT, color, 0, CL_Vec2f(0,0), (column & 1) != 0, (row & 1) != 0);
+					DrawCopy(vPos, CL_Vec2f(x, startY - row*vSize.y), (column & 1) != 0, (row & 1) != 0, color);
 				}
 			}
 		}
+	}
+
+	//Only the part that is inside the menu's own screen.  When menus slide, the one next to it is there, and
+	//anything sticking out would cover it.
+	void DrawCopy(CL_Vec2f vMenuPos, CL_Vec2f vOffset, bool bFlipX, bool bFlipY, unsigned int color)
+	{
+		CL_Vec2f vSize = m_pTex->GetFrameSize();
+		float left = rt_max(0.0f, -vOffset.x);
+		float top = rt_max(0.0f, -vOffset.y);
+		float right = rt_min(vSize.x, GetScreenSizeXf() - vOffset.x);
+		float bottom = rt_min(vSize.y, GetScreenSizeYf() - vOffset.y);
+		if (left >= right || top >= bottom) return;
+
+		CL_Vec2f vStart = vMenuPos + vOffset;
+		rtRectf dst(vStart.x + left, vStart.y + top, vStart.x + right, vStart.y + bottom);
+
+		rtRectf src(left, top, right, bottom);
+		if (bFlipX) { src.left = vSize.x - left; src.right = vSize.x - right; }
+		if (bFlipY) { src.top = vSize.y - top; src.bottom = vSize.y - bottom; }
+		src.AdjustPosition(vSize.x * *m_pFrameX, vSize.y * *m_pFrameY);
+
+		m_pTex->BlitEx(dst, src, color);
 	}
 
 	void DrawPart(CL_Vec2f vPos, float srcX, float offsetX, float width, float extraWidth, unsigned int color)
@@ -198,6 +240,7 @@ public:
 	{
 		EntityComponent::OnAdd(pEnt);
 		GetBaseApp()->m_sig_onScreenSizeChanged.connect(1, boost::bind(&MenuLayoutComponent::OnScreenSizeChanged, this));
+		g_sigInsetsChanged.connect(1, boost::bind(&MenuLayoutComponent::RelayoutSoon, this));
 		GetFunction("Relayout")->sig_function.connect(1, boost::bind(&MenuLayoutComponent::OnRelayout, this, _1));
 		m_pFunc(GetParent(), false);
 	}
@@ -206,7 +249,12 @@ private:
 
 	void OnScreenSizeChanged()
 	{
-		if (m_bPending || m_vLastSize == GetScreenSize()) return;
+		if (m_vLastSize != GetScreenSize()) RelayoutSoon();
+	}
+
+	void RelayoutSoon()
+	{
+		if (m_bPending) return;
 
 		//Not right now, the textures may not be back yet.  The system timer also runs while a popup pauses the game
 		m_bPending = true;

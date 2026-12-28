@@ -11,6 +11,13 @@
 #include "FileSystem/StreamingInstance.h"
 #include <time.h>
 
+//for ScriptStackIsFull
+#if defined(PLATFORM_HTML5)
+#include <emscripten/stack.h>
+#elif !defined(_WIN32)
+#include <pthread.h>
+#endif
+
 #if defined(RTLINUX) || defined(PLATFORM_LINUX) || defined(PLATFORM_OSX)
 #include <SDL2/SDL.h>
 void OnFullscreenToggleRequestMultiplatform();
@@ -125,9 +132,16 @@ bool SequenceIsValid(int myseq);
 
 //Numbers that index fixed arrays and can come from a script, a map, a saved game or dink.ini.  Each of these
 //gives back a number that is safe to index with: slot 0, which the game doesn't use, when it's out of range.
+template <class T> inline void SanitizeItemPicture(T &seq, T &frame) //the icon of an item or magic, slot 0 is an empty picture
+{
+	if (seq < 0 || seq >= C_MAX_SEQUENCES) seq = 0;
+	if (frame < 0 || frame >= C_MAX_SPRITE_FRAMES) frame = 0;
+}
 inline int SafeMapIndex(int screen) { return (screen < 0 || screen > 768) ? 0 : screen; }
+inline int NotZero(int num) { return num == 0 ? 1 : num; } //to divide by, a strength can be negative
 inline int SafeItemIndex(int item) { return (item < 0 || item > C_DINK_MAX_ITEMS) ? 0 : item; }
 inline int SafeMagicIndex(int magic) { return (magic < 0 || magic > C_DINK_MAX_MAGICS) ? 0 : magic; }
+inline bool SeqIsActive(int seq); //false for numbers that no sequence has
 inline bool IsValidPicIndex(int pic) { return pic >= 0 && pic < C_MAX_SPRITES_ADDRESSABLE; }
 
 //gives a fixed char array its ending 0 back (for text that was read from a file)
@@ -223,6 +237,7 @@ void BackgroundSpriteManager::Render(LPDIRECTDRAWSURFACE lpdest)
 		#ifdef _DEBUG
 					LogMsg("Hmm, bad tilepic at %d..", itor->pic);
 		#endif
+			itor++;
 			continue;
 		}
 			lpdest->Blt(&itor->dstRect, g_pSpriteSurface[itor->pic],
@@ -251,7 +266,6 @@ void BackgroundSpriteManager::Add(int spriteID)
 int next_raise(void)
 {
 	int crap = *plevel;
-	assert(crap >= 0 && crap < 200);
 	int num = ((100 * crap) * crap);
 
 	if (num > 99999) num = 99999;
@@ -508,18 +522,18 @@ string GetFileLocationString(const string fName)
 
 void add_hardness (int sprite, int num)
 {
+	//a hardbox can be any size (SET_SPRITE_INFO), only the part on the screen counts
+	const pic_info &pic = g_dglos.g_picInfo[getpic(sprite)];
+	const int left = rt_max(g_sprite[sprite].x + pic.hardbox.left, 20);
+	const int right = rt_min(g_sprite[sprite].x + pic.hardbox.right, 621);
+	const int top = rt_max(g_sprite[sprite].y + pic.hardbox.top, 0);
+	const int bottom = rt_min(g_sprite[sprite].y + pic.hardbox.bottom, 401);
 
-	for (int  xx = g_sprite[sprite].x + g_dglos.g_picInfo[getpic(sprite)].hardbox.left; xx < g_sprite[sprite].x + g_dglos.g_picInfo[getpic(sprite)].hardbox.right; xx++)
+	for (int xx = left; xx < right; xx++)
 	{
-		for (int yy = g_sprite[sprite].y + g_dglos.g_picInfo[getpic(sprite)].hardbox.top; yy < g_sprite[sprite].y + g_dglos.g_picInfo[getpic(sprite)].hardbox.bottom; yy++)
-		{
-			if ( (xx-20 > 600) | (xx-20 < 0)| (yy > 400) | (yy < 0))
-			{
-			} else
-
-				g_dglos.g_hitmap.x[xx-20].y[yy] = num;
-		}   
+		for (int yy = top; yy < bottom; yy++) g_dglos.g_hitmap.x[xx-20].y[yy] = num;
 	}
+
 }
 
 void setup_anim (int seq, int sequence,int delay)
@@ -653,10 +667,10 @@ void add_exp(int num, int h, bool addEvenIfNotLastSpriteHit)
 		*pexper += num;
 		int crap2 = add_sprite(g_sprite[h].x,g_sprite[h].y,8,0,0);
 
-		g_sprite[crap2].y -= g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].yoffset;
-		g_sprite[crap2].x -= g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].xoffset;
-		g_sprite[crap2].y -= g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].box.bottom / 3;
-		g_sprite[crap2].x += g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].box.right / 5;
+		g_sprite[crap2].y -= g_dglos.g_picInfo[getpic(h)].yoffset;
+		g_sprite[crap2].x -= g_dglos.g_picInfo[getpic(h)].xoffset;
+		g_sprite[crap2].y -= g_dglos.g_picInfo[getpic(h)].box.bottom / 3;
+		g_sprite[crap2].x += g_dglos.g_picInfo[getpic(h)].box.right / 5;
 		g_sprite[crap2].y -= 30;
 		g_sprite[crap2].speed = 1;
 		g_sprite[crap2].hard = 1;
@@ -1168,8 +1182,25 @@ void kill_all_vars(void)
 	memset(&g_dglos.g_playerInfo, 0, sizeof(g_dglos.g_playerInfo));
 }
 
+//A DMOD's main.c makes these variables.  One that forgets some leaves pointers to nothing, so those point here instead.
+static int32 s_missingVars[22];
+
+static void FillMissingVars()
+{
+	int32 **ppVars[] = { &pvision, &plife, &presult, &pspeed, &ptiming, &plifemax, &pexper, &pmap, &pstrength, &pcur_weapon,
+		&pcur_magic, &pdefense, &pgold, &pmagic, &plevel, &plast_text, &pmagic_level, &pupdate_status, &pmissile_target,
+		&penemy_sprite, &pmagic_cost, &pmissle_source };
+	static_assert(sizeof(ppVars) / sizeof(ppVars[0]) == sizeof(s_missingVars) / sizeof(s_missingVars[0]), "one slot each");
+
+	for (size_t i = 0; i < sizeof(ppVars) / sizeof(ppVars[0]); i++)
+	{
+		if (*ppVars[i] == NULL) *ppVars[i] = &s_missingVars[i];
+	}
+}
+
 bool attach(void)
 {
+	FillMissingVars();
 
 	for (int i = 1; i < max_vars; i++)
 	{
@@ -1224,7 +1255,7 @@ bool attach(void)
 		if (compare((char*)"&missle_source", g_dglos.g_playerInfo.var[i].name))  pmissle_source = &g_dglos.g_playerInfo.var[i].var;   
 	}
 
-	if (!pstrength)
+	if (pstrength >= s_missingVars && pstrength < s_missingVars + sizeof(s_missingVars) / sizeof(s_missingVars[0]))
 	{
 		LogError("Corrupted save or .c file?  strength global var not set.");
 		return false;
@@ -1822,7 +1853,6 @@ bool LoadSpriteSingleFrame(string fNameBase, int seq, int oo, int picIndex, eTra
 	if (pReader->GetLastError() != FFReader::ERROR_NONE)
 	{
 		LogMsg("Low mem error");
-		assert(!"Low mem");
 		FreeSequence(seq);
 		return false;
 	}
@@ -2377,15 +2407,20 @@ bool ReloadSequence(int seqID, int frame, bool bScanOnly)
 		return bReturn;
 		
 	}
-	if (g_dglos.g_seq[seqID].m_bFrameSetUsed)
+	//a picture that can't be loaded (say, the animation got replaced by a shorter one) would bring us back here for the
+	//same sequence without end
+	static bool bCheckingFrames[C_MAX_SEQUENCES];
+
+	if (g_dglos.g_seq[seqID].m_bFrameSetUsed && !bCheckingFrames[seqID])
 	{
+		bCheckingFrames[seqID] = true;
 		//a set_frame_frame has been used here.  This means we may reference another sprite that isn't loaded yet, better check
 		for (int i = 1; i < C_MAX_SPRITE_FRAMES; i++)
 		{
-			if (g_dglos.g_seq[seqID].frame[i] == 0)
+			if (g_dglos.g_seq[seqID].frame[i] <= 0)
 			{
 				//done I guess
-				continue; //it's blank
+				continue; //it's blank, or -1, the marker for "play again from the start"
 			}
 
 			if (!g_pSpriteSurface[g_dglos.g_seq[seqID].frame[i]])
@@ -2402,6 +2437,7 @@ bool ReloadSequence(int seqID, int frame, bool bScanOnly)
 				check_seq_status(g_dglos.g_picInfo[g_dglos.g_seq[seqID].frame[i]].m_parentSeq, g_dglos.g_picInfo[g_dglos.g_seq[seqID].frame[i]].m_parentFrame);
 			}
 		}
+		bCheckingFrames[seqID] = false;
 	}
 																								
 
@@ -2485,6 +2521,13 @@ bool SequenceIsValid(int myseq)
 	if (myseq >= 0 && myseq < C_MAX_SEQUENCES) return true;
 
 	return false;
+}
+
+//For a "base" (base_walk...) plus a direction.  Scripts can set a base to any number, also a slightly negative one that
+//only makes sense with some directions, so this checks the number where it's used and doesn't touch the base itself.
+inline bool SeqIsActive(int seq)
+{
+	return seq > -10 && seq < C_MAX_SEQUENCES && g_dglos.g_seq[seq].active;
 }
 
 //write a function to sum numbers
@@ -4303,8 +4346,8 @@ bool get_parms(char proc_name[20], int32 script, char *h, int32 p[10])
 					separate_string(h, 1,')',crap, sizeof(crap));
 
 
-			h = &h[strlen(crap)];     
-
+			//(crap still has the parm before this one if there is no , or ) after it)
+			h = &h[rt_min(strlen(crap), strlen(h))];
 
 			if (crap[0] == '&')
 			{
@@ -4545,8 +4588,6 @@ void check_frame_status(int h, int frame)
 
 void FreeSequence(int seq)
 {
-	assert(seq && seq < C_MAX_SEQUENCES);
-
 	if (seq < 0 || seq >= C_MAX_SEQUENCES) return;
 		
 	if (1)
@@ -4556,7 +4597,6 @@ void FreeSequence(int seq)
 			//note, instead of doing frame[1+1] we do frame[1]+1, to really delete whatever
 			//was loaded, otherwise things get corrupted because of how the SET_FRAME_FRAME
 			//command allows some frames to be reused.
-			assert(g_dglos.g_seq[seq].s+1 == g_dglos.g_seq[seq].frame[1]);
 			//LogMsg("Deleting seq %d, frame %d  (%d) (image: %d)", seq, i, g_dglos.g_seq[seq].frame[1]+i, g_dglos.g_picInfo[g_dglos.g_seq[seq].frame[1]+i] );
 			int picIndex = g_dglos.g_seq[seq].frame[1] + i;
 			
@@ -5009,11 +5049,12 @@ next2:
 	{
 	    if (newval != 0)
 	    {
-	        g_dglos.g_playerInfo.var[i].var = g_dglos.g_playerInfo.var[i].var / newval;
+	        if (newval == -1) g_dglos.g_playerInfo.var[i].var = (int32)(0u - (uint32)g_dglos.g_playerInfo.var[i].var); //the lowest number / -1 stops the program
+	        else g_dglos.g_playerInfo.var[i].var = g_dglos.g_playerInfo.var[i].var / newval;
 	    } else
 	    {
 	        
-	        LogMsg("ERROR (var equals): Variable division by 0, ignoring operation! Script name: %s, script position: %d", g_scriptInstance[script]->name, g_scriptInstance[script]->current);
+	        LogMsg("ERROR (var equals): Variable division by 0, ignoring operation! Script name: %s, script position: %d", g_scriptInstance[script] ? g_scriptInstance[script]->name : "", g_scriptInstance[script] ? g_scriptInstance[script]->current : 0);
 	    }
 	}
 
@@ -5718,15 +5759,7 @@ void draw_sprite_game(LPDIRECTDRAWSURFACE lpdest,int h)
 		LogMsg("Hmm, bad sprite at %d.. you need to setup a way for a pic to load itself", getpic(h));
 		return;
 	}
-#ifdef _DEBUG
-	if (!g_pSpriteSurface[getpic(h)])
-	{
-		int pic = getpic(h);
-
-		LogMsg("Debug:  Bad pic here");
-	}
-
-#endif
+	if (!g_pSpriteSurface[getpic(h)]) return; //its file is missing or broken, nothing to draw
 
  
 #ifdef _DEBUG
@@ -5841,7 +5874,7 @@ void changedir( int dir1, int k,int base)
 		if (base != -1)
 		{
 			g_sprite[k].seq = base + 1;
-			if (g_dglos.g_seq[g_sprite[k].seq].active == false)
+			if (!SeqIsActive(g_sprite[k].seq))
 			{
 				g_sprite[k].seq = base + 9;
 			}
@@ -5861,8 +5894,8 @@ void changedir( int dir1, int k,int base)
 		if (base != -1)
 			g_sprite[k].seq = base + 2;
 
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+3].active) g_sprite[k].seq = base +3;
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+1].active) g_sprite[k].seq = base +1;      
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+3)) g_sprite[k].seq = base +3;
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+1)) g_sprite[k].seq = base +1;      
 
 		if (old_seq != g_sprite[k].seq)
 		{
@@ -5878,7 +5911,7 @@ void changedir( int dir1, int k,int base)
 		if (base != -1)
 		{
 			g_sprite[k].seq = base + 3;
-			if (g_dglos.g_seq[g_sprite[k].seq].active == false)
+			if (!SeqIsActive(g_sprite[k].seq))
 				g_sprite[k].seq = base + 7;
 
 		}
@@ -5898,8 +5931,8 @@ void changedir( int dir1, int k,int base)
 		g_sprite[k].my = 0;
 		if (base != -1)
 			g_sprite[k].seq = base + 4;
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+7].active) g_sprite[k].seq = base +7;
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+1].active) g_sprite[k].seq = base +1;
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+7)) g_sprite[k].seq = base +7;
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+1)) g_sprite[k].seq = base +1;
 	}
 
 	if (dir1 == 6)
@@ -5909,8 +5942,8 @@ void changedir( int dir1, int k,int base)
 		if (base != -1)
 			g_sprite[k].seq = base + 6;
 
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+3].active) g_sprite[k].seq = base +3;
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+9].active) g_sprite[k].seq = base +9;      
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+3)) g_sprite[k].seq = base +3;
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+9)) g_sprite[k].seq = base +9;      
 
 	}
 
@@ -5923,7 +5956,7 @@ void changedir( int dir1, int k,int base)
 			g_sprite[k].seq = base + 7;
 
 
-			if (g_dglos.g_seq[g_sprite[k].seq].active == false)
+			if (!SeqIsActive(g_sprite[k].seq))
 			{
 
 				g_sprite[k].seq = base + 3;
@@ -5938,8 +5971,8 @@ void changedir( int dir1, int k,int base)
 		if (base != -1)
 			g_sprite[k].seq = base + 8;
 
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+7].active) g_sprite[k].seq = base +7;
-		if (g_dglos.g_seq[g_sprite[k].seq].active == false) if (g_dglos.g_seq[base+9].active) g_sprite[k].seq = base +9;      
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+7)) g_sprite[k].seq = base +7;
+		if (!SeqIsActive(g_sprite[k].seq)) if (SeqIsActive(base+9)) g_sprite[k].seq = base +9;      
 
 	}
 
@@ -5951,7 +5984,7 @@ void changedir( int dir1, int k,int base)
 		if (base != -1)
 		{
 			g_sprite[k].seq = base + 9;
-			if (g_dglos.g_seq[g_sprite[k].seq].active == false)
+			if (!SeqIsActive(g_sprite[k].seq))
 			{
 				g_sprite[k].seq = base + 1;
 			}
@@ -5965,7 +5998,7 @@ void changedir( int dir1, int k,int base)
 	}
 
 
-	if (g_dglos.g_seq[g_sprite[k].seq].active == false)
+	if (!SeqIsActive(g_sprite[k].seq))
 	{
 		//spr[k].mx = 0;
 		//spr[k].my = 0;
@@ -6549,7 +6582,7 @@ bool playing( int sound)
 int get_pan(int h)
 {
 
-	if (h < 0 || h > C_MAX_SPRITES_AT_ONCE)
+	if (h < 0 || h >= C_MAX_SPRITES_AT_ONCE)
 	{
 		LogMsg("ignoring get_pan on sprite %d (probably initiated by sound play command) as it's connected to an invalid sprite #", h);
 		return 0;
@@ -6577,7 +6610,7 @@ int get_pan(int h)
 
 int get_vol(int h)
 {
-	if (h < 0 || h > C_MAX_SPRITES_AT_ONCE)
+	if (h < 0 || h >= C_MAX_SPRITES_AT_ONCE)
 	{
 		LogMsg("ignoring get_vol on sprite %d (probably initiated by sound play command) as it's connected to an invalid sprite #", h);
 		return 0;
@@ -6670,7 +6703,7 @@ void update_sound(void)
 		if (soundinfo[i].repeat) if (soundinfo[i].owner != 0)
 		{
 
-			if ( ( g_sprite[soundinfo[i].owner].sound == 0) || ( soundinfo[i].owner == 0)
+			if ( soundinfo[i].owner < 0 || soundinfo[i].owner >= C_MAX_SPRITES_AT_ONCE || ( g_sprite[soundinfo[i].owner].sound == 0) || ( soundinfo[i].owner == 0)
 
 				|| (g_sprite[soundinfo[i].owner].active == false) || soundbank[i].m_audioID == 0)
 			{
@@ -6903,6 +6936,7 @@ void random_blood(int mx, int my, int h)
 	}
 
 	myseq += (rand() % randy);
+	if (!SequenceIsValid(myseq)) return;
 
 	int crap2 = add_sprite(mx,my,5,myseq,1);
 	g_sprite[crap2].speed = 0;
@@ -7113,6 +7147,8 @@ void fill_back_sprites(void )
 
 void add_item(char name[10], int mseq, int mframe, bool magic)
 {
+	SanitizeItemPicture(mseq, mframe);
+
 	if (magic == false)
 	{
 		//add reg item
@@ -7280,10 +7316,64 @@ bool IsBadSpriteIndex(int sprite, char* pName)
 
 //#define C_STACK_HACK
 
+//Scripts run each other nested: a procedure that ends continues the script that called it from inside itself, so a loop
+//that calls one without a wait uses more stack each time around, and a script can start itself without end.  A script
+//that gets here with (almost) nothing left is ended, going on would crash the game.  Phones have 1 MB, about 200 calls.
+static bool ScriptStackIsFull()
+{
+	const size_t C_STACK_RESERVE = 96*1024; //for what a single command needs
+
+#if defined(PLATFORM_HTML5)
+	return emscripten_stack_get_free() < C_STACK_RESERVE;
+#else
+	const char here = 0;
+	static const char *pStackEnd = NULL;
+
+#ifdef _WIN32
+	static DWORD threadID = 0;
+	if (!pStackEnd || threadID != GetCurrentThreadId())
+	{
+		threadID = GetCurrentThreadId();
+		MEMORY_BASIC_INFORMATION info;
+		if (!VirtualQuery(&here, &info, sizeof(info))) return false;
+		pStackEnd = (const char*)info.AllocationBase; //the lowest address of the whole reserved stack
+	}
+#else
+	static pthread_t threadID;
+	if (!pStackEnd || !pthread_equal(threadID, pthread_self()))
+	{
+		threadID = pthread_self();
+#ifdef __APPLE__
+		pStackEnd = (const char*)pthread_get_stackaddr_np(threadID) - pthread_get_stacksize_np(threadID);
+#else
+		pthread_attr_t attr;
+		void *pStart = NULL;
+		size_t size = 0;
+		if (pthread_getattr_np(threadID, &attr) != 0) return false;
+		pthread_attr_getstack(&attr, &pStart, &size);
+		pthread_attr_destroy(&attr);
+		pStackEnd = (const char*)pStart;
+#endif
+	}
+#endif
+	return &here < pStackEnd + C_STACK_RESERVE;
+#endif
+}
+
 int process_line (int script, char *pLineIn, bool doelse)
 {
 	char * h, *p;
 	int i;
+
+	//a script can be gone before its line is finished: a procedure in an "if" continues the script that called this one, and that kills it
+	if (IsBadScriptIndex(script) || g_scriptInstance[script] == NULL) return 2;
+
+	if (ScriptStackIsFull())
+	{
+		LogMsg("Error:  Scripts are nested too deep, ending script %s.", g_scriptInstance[script]->name);
+		kill_script(script);
+		return 2;
+	}
 
 	//the sizes of the line, temp and ev[] buffers below, however they are allocated
 	const size_t C_LINE_SIZE = 512;
@@ -7657,7 +7747,7 @@ pass:
 			strip_beginning_spaces(h);
 			process_line(script, h, false);
 
-			if (g_scriptInstance[script]->proc_return != 0)
+			if (g_scriptInstance[script] && g_scriptInstance[script]->proc_return != 0)
 			{
 				g_dglos.bKeepReturnInt = true;
 				run_script(g_scriptInstance[script]->proc_return);
@@ -7692,6 +7782,7 @@ pass:
 			} else
 			{
 				//don't do it!
+				if (!g_scriptInstance[script]) ugly_return(2); //the condition ended this script
 				g_scriptInstance[script]->skipnext = true;
 			//	if (g_script_debug_mode) LogMsg("If returned false, skipping next thing");
 			}
@@ -8752,7 +8843,7 @@ pass:
 			int32 p[20] = {1,0,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				g_dglos.last_fill_screen_palette_color = g_nlist[0];
+				g_dglos.last_fill_screen_palette_color = g_nlist[0] & 255; //a palette index, it is drawn again with it later
 
 				fill_screen(g_nlist[0]);
 				SetBitmapCopy(""); //no bitmap, but it will trigger the no status bar rendering until "something happens"
@@ -9186,7 +9277,6 @@ pass:
 				LogMsg("Showing %s in %d..",slist[0], g_nlist[1]);
 				
 				Entity *pBG = GetEntityRoot()->GetEntityByName("GameMenu");
-				assert(pBG);
 				if (!pBG) ugly_return(0);
                 VariantList vList(pBG, string(slist[0]));
 				GetMessageManager()->CallEntityFunction(pBG, g_nlist[1], "ShowQuickTip", &vList); 
@@ -10961,7 +11051,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 			int32 p[20] = {2,0,0,0,0,0,0,0,0,0};  
 			if (get_parms(ev[1], script, h, p))
 			{
-				assert(!"We don't support this");
+				LogMsg("load_palette isn't supported, ignoring it");
 			}
 			strcpy_safe(pLineIn, h);  
 			ugly_return(0);
@@ -11064,8 +11154,6 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 		//redink1 added this function
 		if (compare(ev[1], (char*)"get_time_real"))
 		{
-			h = &h[strlen(ev[1])];
-
 			h = &h[strlen(ev[1])];
 			char mytime[5];
 			time_t ct;
@@ -11199,7 +11287,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 			{
 			    if (g_nlist[1] != 0)
 			    {
-			        g_dglos.g_returnint = (g_nlist[0] % g_nlist[1]);
+			        g_dglos.g_returnint = (g_nlist[1] == -1) ? 0 : (g_nlist[0] % g_nlist[1]); //the lowest number % -1 stops the program
 			    } else
 			    {
 			        LogMsg("ERROR (var equals): Variable division by 0, ignoring operation! Script name: %s, script position: %d", g_scriptInstance[script]->name, g_scriptInstance[script]->current);
@@ -11214,7 +11302,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 		{
 			h = &h[strlen(ev[1])];
 			int32 p[20] = {0,0,0,0,0,0,0,0,0,0};  
-			assert(!"Breakpoint!");
+			LogMsg("Ignoring breakpoint command");
 			ugly_return(0);
 		}
 		//redink1
@@ -11685,6 +11773,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 				{
 					if (compare(g_dglos.g_playerInfo.func[i].func, ev[1]))
 					{
+						kill_script(myscript); //the copy of this script made above, it doesn't have the procedure
 						myscript = load_script(g_dglos.g_playerInfo.func[i].file, g_scriptInstance[script]->sprite, false);
 						if (myscript == 0) break; //its file is gone
 						g_scriptInstance[myscript]->arg1 = g_nlist[0];
@@ -11706,7 +11795,7 @@ LogMsg("%d scripts used", g_dglos.g_returnint);
 					}
 				}
 				LogMsg("ERROR:  Procedure void %s not found in script %s.", 
-					ev[1], g_scriptInstance[myscript]->name);
+					ev[1], g_scriptInstance[script]->name);
 				kill_script(myscript);          
 			}
 
@@ -11760,6 +11849,16 @@ void run_script (int script)
 		g_dglos.g_returnint = 0;
 	}
 	returnstring[0] = 0;
+
+	if (ScriptStackIsFull())
+	{
+		LogMsg("Error:  Scripts are nested too deep, ending script %d.", script);
+		kill_script(script); //or the ones that wait for it to come back would start it again
+#ifdef C_STACK_HACK
+		SAFE_DELETE_ARRAY(line);
+#endif
+		return;
+	}
 
 	if (IsBadScriptIndex(script))
 	{
@@ -11920,7 +12019,7 @@ void process_callbacks(void)
 				if (g_scriptInstance[g_dglos.g_scriptCallback[k].owner] == NULL)
 			{
 				//kill this process, it's owner sprite is 'effin dead.
-				if (g_script_debug_mode) LogMsg("Killed callback %s because script %d is dead.",
+				if (g_script_debug_mode) LogMsg("Killed callback %d because script %d is dead.",
 					k, g_dglos.g_scriptCallback[k].owner);
 				g_dglos.g_scriptCallback[k].active = false;
 
@@ -12100,6 +12199,7 @@ void text_draw(int h)
         color = 14;
         while( cr[0] == '`') 
         {
+            if (cr[1] == 0) { cr = &cr[1]; break; } //the text ends here
             //color code at top
             if (cr[1] == '#') color = 13;
             if (cr[1] == '1') color = 1;
@@ -12632,10 +12732,10 @@ void draw_damage(int h)
 
     int crap2 = add_sprite(g_sprite[h].x,g_sprite[h].y,8,0,0);
 
-    g_sprite[crap2].y -= g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].yoffset;
-    g_sprite[crap2].x -= g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].xoffset;
-    g_sprite[crap2].y -= g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].box.bottom / 3;
-    g_sprite[crap2].x += g_dglos.g_picInfo[g_dglos.g_seq[g_sprite[h].pseq].frame[g_sprite[h].pframe]].box.right / 5;
+    g_sprite[crap2].y -= g_dglos.g_picInfo[getpic(h)].yoffset;
+    g_sprite[crap2].x -= g_dglos.g_picInfo[getpic(h)].xoffset;
+    g_sprite[crap2].y -= g_dglos.g_picInfo[getpic(h)].box.bottom / 3;
+    g_sprite[crap2].x += g_dglos.g_picInfo[getpic(h)].box.right / 5;
 
     g_sprite[crap2].speed = 1;
     g_sprite[crap2].hard = 1;
@@ -12662,7 +12762,7 @@ void add_kill_sprite(int h)
     if (base == -1) 
     {
 
-        if (g_dglos.g_seq[g_sprite[h].base_walk+5].active != 0)
+        if (SeqIsActive(g_sprite[h].base_walk+5))
         {
             add_exp(g_sprite[h].exp, h);
 
@@ -12680,7 +12780,7 @@ void add_kill_sprite(int h)
     }
 
 
-    if (g_dglos.g_seq[base+dir].active == false)
+    if (!SeqIsActive(base+dir))
     {  
 
         if (dir == 1) dir = 9;
@@ -12694,7 +12794,7 @@ void add_kill_sprite(int h)
         else if (dir == 2) dir = 8;         
     }
 
-	if (g_dglos.g_seq[base+dir].active == false)
+	if (!SeqIsActive(base+dir))
     {
         LogMsg("Can't make a death sprite for dir %d!", base+dir);
     }
@@ -12725,6 +12825,9 @@ void done_moving(int h)
 
 int get_distance_and_dir(int h, int h1, int *dir)
 {
+	*dir = g_sprite[h].dir; //when it's none of the cases below
+	if (h1 < 0 || h1 >= C_MAX_SPRITES_AT_ONCE) return 0x7fffffff; //far away
+
     if ( g_dglos.smooth_follow )
     {
         unsigned int x_diff( abs( g_sprite[h].x - g_sprite[h1].x ) );
@@ -12898,7 +13001,7 @@ void process_target(int h)
 {
     int hx, hy;
 
-    if (g_sprite[h].target > 299)
+    if (g_sprite[h].target > 299 || g_sprite[h].target < 0)
     {
         LogMsg("ERROR:  Sprite %d cannot 'target' sprite %d??",h,g_sprite[h].follow);
         return;
@@ -13508,7 +13611,7 @@ void no_brain(int h)
 
 void shadow_brain(int h)
 {
-    if (g_sprite[g_sprite[h].brain_parm].active == false)
+    if (g_sprite[h].brain_parm < 0 || g_sprite[h].brain_parm >= C_MAX_SPRITES_AT_ONCE || g_sprite[g_sprite[h].brain_parm].active == false)
     {
         g_sprite[h].active = false;
         return;
@@ -13854,9 +13957,12 @@ void move(int u, int amount, char kind,  char kindy)
     clearx = false;
     cleary = false;
 
+    //sp_mx and sp_speed take any number.  The path remembers up to 99 steps, what comes after goes in the last of them
+    if (amount > 10000) amount = 10000;
+
     for (int i=1; i <= amount; i++)
     {
-        g_sprite[u].moveman++;
+        if (g_sprite[u].moveman < C_MAX_SPRITE_FRAMES-1) g_sprite[u].moveman++;
         if (mx >= g_sprite[u].mx) clearx = true;
         if (my >= g_sprite[u].my) clearx = true;
 
@@ -14686,7 +14792,7 @@ void missile_brain( int h, bool repeat)
 							else
 							{
 								//Old way for compatibility
-								hit = (g_sprite[h].strength / 2) + ((rand() % (g_sprite[h].strength / 2)) + 1)
+								hit = (g_sprite[h].strength / 2) + ((rand() % NotZero(g_sprite[h].strength / 2)) + 1)
 									- g_sprite[j].defense;
 							}
 
@@ -14970,6 +15076,18 @@ bool DinkCanRunScriptNow()
 	return true;
 }
 
+//looks in the same places as load_script
+bool DinkScriptExists(const string &name)
+{
+	const string fName = "story/" + ToLowerCaseString(name);
+	if (!g_dglo.m_dmodGameDir.empty())
+	{
+		if (FileExists(g_dglo.m_dmodGamePathWithDir + fName + ".d") || FileExists(g_dglo.m_dmodGamePathWithDir + fName + ".c")) return true;
+	}
+	const string basePath = (g_dglo.m_bUsingDinkPak ? g_dglo.m_gameDir : g_dglo.m_gamePathWithDir) + fName;
+	return FileExists(basePath + ".d") || FileExists(basePath + ".c");
+}
+
 bool DinkLoadPlayerScript(const string fileName)
 {
 	int mycrap = load_script(fileName.c_str(), 1, false, true);
@@ -15067,7 +15185,7 @@ void human_brain(int h)
         return;
     }
 
-    if (g_dglos.g_playerInfo.push_active) if (g_dglos.g_playerInfo.push_timer + 600 < g_dglos.g_dinkTick)
+    if (g_dglos.g_playerInfo.push_active && SequenceIsValid(g_dglos.mDinkBasePush + g_sprite[h].dir)) if (g_dglos.g_playerInfo.push_timer + 600 < g_dglos.g_dinkTick)
     {
 
 
@@ -15866,7 +15984,7 @@ void run_through_tag_list(int h, int strength)
                         {
 
                             g_sprite[i].last_hit = h; 
-                            if ( hurt_thing(i, (g_sprite[h].strength / 2) + ((rand() % ((g_sprite[h].strength+1) / 2))+1), 0) > 0)
+                            if ( hurt_thing(i, (g_sprite[h].strength / 2) + ((rand() % NotZero((g_sprite[h].strength+1) / 2))+1), 0) > 0)
                                 random_blood(g_sprite[i].x, g_sprite[i].y-40, i); //redink1
                         }
 
@@ -16024,10 +16142,10 @@ void process_warp_man(void)
             *pmap = g_dglos.g_smallMap.sprite[block].warp_map; 
 
             //redink1 change so map indicator is correct on warp.
-            if (g_MapInfo.indoor[g_dglos.g_smallMap.sprite[block].warp_map] == 0)
+            if (g_MapInfo.indoor[SafeMapIndex(g_dglos.g_smallMap.sprite[block].warp_map)] == 0)
                 g_dglos.g_playerInfo.last_map = g_dglos.g_smallMap.sprite[block].warp_map;
 
-            load_map(g_MapInfo.loc[g_dglos.g_smallMap.sprite[block].warp_map]);
+            load_map(g_MapInfo.loc[SafeMapIndex(g_dglos.g_smallMap.sprite[block].warp_map)]);
 
             BuildScreenBackground();
 
@@ -16988,7 +17106,6 @@ void process_item( void )
     
 	if (g_dglos.g_talkInfo.active) 
 	{
-		assert(!"People use this?")	;
 		process_talk(false);
 	}
 
@@ -17040,7 +17157,7 @@ void process_animated_tiles( void )
 				tileScreenID = cool+flip;
 				bool bRequireRebuild;
 
-				LoadTileScreenIfNeeded(tileScreenID, bRequireRebuild);
+				if (!LoadTileScreenIfNeeded(tileScreenID, bRequireRebuild)) continue;
 				g_tileScreens[tileScreenID]->UpdateLastUsedTime();
 
 				lpDDSBackGround->BltFast( (x * 50 - ((x / 12) * 600))+g_gameAreaLeftOffset, (x / 12) * 50, g_tileScreens[tileScreenID],
@@ -17080,7 +17197,7 @@ void process_animated_tiles( void )
 				tileScreenID = cool+fire_flip;
 				bool bRequireRebuild;
 
-				LoadTileScreenIfNeeded(tileScreenID, bRequireRebuild);
+				if (!LoadTileScreenIfNeeded(tileScreenID, bRequireRebuild)) continue;
 				g_tileScreens[tileScreenID]->UpdateLastUsedTime();
 
 				lpDDSBackGround->BltFast( (x * 50 - ((x / 12) * 600))+g_gameAreaLeftOffset, (x / 12) * 50, g_tileScreens[tileScreenID],
@@ -17258,7 +17375,9 @@ void ThinkSprite(int h, bool get_frame, bool bDebug)
 		
 animate:
 
-		
+		//from a map, a blood or base sequence a script set...  Negative ones just don't animate
+		if (g_sprite[h].seq >= C_MAX_SEQUENCES) g_sprite[h].seq = 0;
+
 		if (g_sprite[h].brain != 13)
 		{
 			move_result = check_if_move_is_legal(h);
@@ -17274,7 +17393,7 @@ animate:
 			g_dglos.flub_mode = -500;
 		}
 
-		if (g_sprite[h].brain == 1) if (move_result > 100)
+		if (g_sprite[h].brain == 1) if (move_result > 100 && move_result <= 200)
 		{
 			if (g_dglos.g_smallMap.sprite[move_result-100].prop == 1)
 				special_block(move_result - 100, h);
@@ -17607,7 +17726,7 @@ int DepthSortSprites()
 	else
 	{
 		//not processing planes
-		max_s = C_MAX_SPRITES_AT_ONCE;
+		max_s = C_MAX_SPRITES_AT_ONCE-1;
 	}
 
 	return max_s;
@@ -17934,7 +18053,6 @@ void load_batch(int linesToProcess, float &percentOut)
 		if (!g_dglo.m_iniScanner.LoadFile(GetFileLocationString("dink.ini"), false))
 		{
 			LogMsg("dink.ini not found.");   
-			assert(0);
 			return;
 		}
 	}
@@ -17944,7 +18062,7 @@ void load_batch(int linesToProcess, float &percentOut)
 
                 pre_figure_out(g_dglo.m_iniScanner.GetLine(iLineCount).c_str(), 0, true);
 				iLineCount++;
-				if (iLineCount == g_dglo.m_iniScanner.m_lines.size())
+				if (iLineCount >= (int)g_dglo.m_iniScanner.m_lines.size())
 				{
 				
 					for (int b=0; b < g_dglo.m_iniScanner.m_lines.size(); b++)
@@ -18432,6 +18550,7 @@ progressOut = 0.8f;
 		//StopMidi();
 
 	progressOut = 0.9f;	
+	FillMissingVars(); //main.c can already use draw_status()
 	script = load_script("main", 0, true);
 	
 	//LogMsg(g_scriptBuffer[script]);
@@ -19060,8 +19179,16 @@ void SanitizePlayerInfo()
 	EndText(info.dinkdat);
 	EndText(info.palette);
 
-	for (int i = 0; i < 9; i++) EndText(info.g_MagicData[i].name);
-	for (int i = 0; i < 17; i++) EndText(info.g_itemData[i].name);
+	for (int i = 0; i < 9; i++)
+	{
+		EndText(info.g_MagicData[i].name);
+		SanitizeItemPicture(info.g_MagicData[i].seq, info.g_MagicData[i].frame);
+	}
+	for (int i = 0; i < 17; i++)
+	{
+		EndText(info.g_itemData[i].name);
+		SanitizeItemPicture(info.g_itemData[i].seq, info.g_itemData[i].frame);
+	}
 	for (int i = 0; i < 42; i++) EndText(info.tile[i].file);
 
 	for (int i = 0; i < 100; i++)
@@ -19084,6 +19211,7 @@ void SanitizeLoadedState()
 	EndText(g_dglos.save_game_info);
 	EndText(g_dglos.g_lastBitmapShown);
 	EndText(g_dglos.copy_bmp_to_screen);
+	g_dglos.last_fill_screen_palette_color &= 255;
 
 	if (g_dglos.last_sprite_created < 1 || g_dglos.last_sprite_created >= C_MAX_SPRITES_AT_ONCE)
 	{
@@ -19218,6 +19346,7 @@ bool SaveStateWithBadValues(string const &path)
 	const int32 C_BIG = 2000000000;
 
 	g_dglos.last_sprite_created = C_BIG;
+	g_dglos.last_fill_screen_palette_color = C_BIG;
 	g_dglos.g_curPicIndex = -7;
 	g_dglos.weapon_script = -5;
 	g_dglos.magic_script = 99999;
@@ -19406,7 +19535,7 @@ bool GetDMODDirFromState(string const &path, string &dmodDirOut)
 	StringReplace("\\", "/", dmodDirOut);
 	bool bDidRemoveTrailingSlash = false;
 
-	if (dmodDirOut[dmodDirOut.length() - 1] == '/')
+	if (!dmodDirOut.empty() && dmodDirOut[dmodDirOut.length() - 1] == '/')
 	{
 		dmodDirOut = dmodDirOut.substr(0, dmodDirOut.length() - 1);
 		bDidRemoveTrailingSlash = true;
@@ -19428,6 +19557,75 @@ bool GetDMODDirFromState(string const &path, string &dmodDirOut)
 	return true;
 }
 
+//moves on by count bytes, if the file has that many
+static bool SkipInStateFile(FILE *fp, int64 count, int64 fileEnd)
+{
+	if (count < 0 || count > fileEnd - (int64)ftell(fp)) return false;
+	return fseek(fp, (long)count, SEEK_CUR) == 0;
+}
+
+static bool SkipStringInStateFile(FILE *fp, int64 fileEnd)
+{
+	int32 length;
+	return fread(&length, sizeof(int32), 1, fp) == 1 && SkipInStateFile(fp, length, fileEnd);
+}
+
+//Walks through a state file the way SaveState wrote it, from right after the version.  Loading one replaces the
+//running game piece by piece, so a file that ends too early (the game was closed or the disk was full while
+//saving) has to be noticed before that starts: half a game crashes.
+static bool StateFileIsComplete(FILE *fp)
+{
+	const long start = ftell(fp);
+	fseek(fp, 0, SEEK_END);
+	const int64 fileEnd = ftell(fp);
+	fseek(fp, start, SEEK_SET);
+
+	int32 n;
+
+	//SaveHeader and the globals
+	if (!SkipStringInStateFile(fp, fileEnd) || !SkipStringInStateFile(fp, fileEnd) || !SkipInStateFile(fp, sizeof(uint32), fileEnd)) return false;
+	if (fread(&n, sizeof(int32), 1, fp) != 1 || !SkipInStateFile(fp, n, fileEnd)) return false;
+
+	//SaveScriptState
+	while (1)
+	{
+		if (fread(&n, sizeof(int32), 1, fp) != 1) return false;
+		if (n == 0) break;
+		refinfo info;
+		if (fread(&info, sizeof(refinfo), 1, fp) != 1 || !SkipInStateFile(fp, info.end, fileEnd)) return false;
+	}
+
+	//SaveSpriteState
+	for (int i = 0; i < C_MAX_SPRITES_AT_ONCE; i++)
+	{
+		const size_t flagOffset = offsetof(SpriteStruct, m_containsSpriteMapData);
+		if (!SkipInStateFile(fp, flagOffset, fileEnd) || fread(&n, sizeof(int32), 1, fp) != 1) return false;
+		if (!SkipInStateFile(fp, sizeof(SpriteStruct) - flagOffset - sizeof(int32), fileEnd)) return false;
+		if (n == 0) continue;
+		int32 count;
+		if (fread(&count, sizeof(int32), 1, fp) != 1) return false;
+		for (int32 k = 0; k < count; k++)
+		{
+			if (!SkipStringInStateFile(fp, fileEnd) || !SkipInStateFile(fp, sizeof(int32), fileEnd)) return false;
+		}
+	}
+
+	//SaveSoundState
+	if (!SkipStringInStateFile(fp, fileEnd) || !SkipInStateFile(fp, sizeof(uint32) + sizeof(soundstruct)*(num_soundbanks + 1), fileEnd)) return false;
+	for (int i = 0; i < max_sounds; i++)
+	{
+		if (!SkipStringInStateFile(fp, fileEnd)) return false;
+	}
+	while (1)
+	{
+		if (fread(&n, sizeof(int32), 1, fp) != 1) return false;
+		if (n == 0) return true;
+		if (!SkipInStateFile(fp, sizeof(int32) * 6, fileEnd)) return false;
+	}
+}
+
+//With bLoadPathsOnly it changes nothing, it only says if the file can be loaded.  Do that first: a load that
+//fails halfway leaves no game to go on with.
 bool LoadState(string const &path, bool bLoadPathsOnly)
 {
 	LogMsg("Loading %s", path.c_str());
@@ -19451,8 +19649,10 @@ bool LoadState(string const &path, bool bLoadPathsOnly)
 			fclose(fp);
 			return false;
 		}
+		const bool bComplete = StateFileIsComplete(fp);
+		if (!bComplete) LogMsg("%s ends too early, it can't be loaded", path.c_str());
 		fclose(fp);
-		return true;
+		return bComplete;
 	}
 
 	StopMidi();
@@ -19568,6 +19768,7 @@ bool LoadState(string const &path, bool bLoadPathsOnly)
 		copy_bmp(g_dglos.copy_bmp_to_screen);
 	}
 	
+	LogMsg("State loaded: map %d, Dink is at %d,%d", *pmap, g_sprite[1].x, g_sprite[1].y);
 	return bOk; //success
 }
 
@@ -19619,9 +19820,10 @@ Surface* DinkGetMagicIconImage()
 	if (*pcur_magic == 0) return NULL;
 	item_struct *pItem = &g_dglos.g_playerInfo.g_MagicData[SafeMagicIndex(*pcur_magic)];
 	int picID = g_dglos.g_seq[pItem->seq].frame[pItem->frame];
-	if (picID == 0) return NULL;
+	if (picID == 0 || !IsValidPicIndex(picID)) return NULL;
 	check_pic_status(picID);
 	
+	if (!g_pSpriteSurface[picID]) return NULL;
 	return g_pSpriteSurface[picID]->GetGLSuface();
 }
 
@@ -19631,9 +19833,10 @@ Surface* DinkGetWeaponIconImage()
 	if (*pcur_weapon == 0) return NULL;
 	item_struct *pItem = &g_dglos.g_playerInfo.g_itemData[SafeItemIndex(*pcur_weapon)];
 	int picID = g_dglos.g_seq[pItem->seq].frame[pItem->frame];
-	if (picID == 0) return NULL;
+	if (picID == 0 || !IsValidPicIndex(picID)) return NULL;
 
 	check_pic_status(picID);
+	if (!g_pSpriteSurface[picID]) return NULL;
 	return g_pSpriteSurface[picID]->GetGLSuface();
 }
 
@@ -19744,6 +19947,13 @@ void LoadStateWithExtra(string forcedFileName)
 		}
 	}
 
+	if (!LoadState(fName, true))
+	{
+		GetAudioManager()->Play("audio/buzzer2.wav");
+		ShowQuickMessage("Error loading save state.  Old version?");
+		return;
+	}
+
 	GetAudioManager()->Play("audio/quick_load.wav");
 	LoadState(fName, false);
 	ShowQuickMessage("State loaded.");
@@ -19767,8 +19977,8 @@ void ApplyAspectRatioGLMatrix()
 
 	glScalef((float)g_dglo.m_aspectRatioModX, (float)g_dglo.m_aspectRatioModY, 1);
 
-	CL_Mat4f mat;
-	glGetFloatv(GL_MODELVIEW_MATRIX, &mat[0]);
+	//don't ask GL for this, the Android emulator's driver gives back the wrong matrix and the picture isn't centered then
+	CL_Mat4f mat = CL_Mat4f::scale((float)g_dglo.m_aspectRatioModX, (float)g_dglo.m_aspectRatioModY, 1);
 	g_dglo.m_dink_matrix = mat;
 	//OPTIMIZE - All this can be cached... maybe done in RecomputeAspectRatio()
 	mat.inverse();
@@ -19902,4 +20112,79 @@ string ReadLastPathSaved()
 	LogMsg("Reading Last saved path: %s", GetApp()->GetShared()->GetVar("last_saved_path")->GetString().c_str());
 #endif
 	return GetApp()->GetShared()->GetVar("last_saved_path")->GetString();
+}
+
+//"-tour": one step of a walk through the screens of the DMOD that is running, to find out if its maps and scripts
+//crash the game (and with the same steps in two builds, if a change made a difference).  Each screen is entered,
+//then the talk, hit and touch parts of every script on it are run.  Returns the screen number when it entered a new
+//one, 0 otherwise, -1 after the last.
+int DinkTourStep(int maxScreens)
+{
+	static int s_map = 0;
+	static int s_phase = 0;
+	static int s_stride = 1;
+	static bool s_bStarted = false;
+
+	if (GetDinkGameState() != DINK_GAME_STATE_PLAYING || g_dglo.m_curLoadState != FINISHED_LOADING || g_bTransitionActive) return 0;
+
+	if (!s_bStarted)
+	{
+		s_bStarted = true;
+		int count = 0;
+		for (int i = 1; i <= 768; i++) if (g_MapInfo.loc[i] > 0) count++;
+		s_stride = rt_max(1, (count + maxScreens - 1) / maxScreens);
+		LogMsg("Tour: %d screens, visiting every %d", count, s_stride);
+
+		if (GetDinkGameMode() == DINK_GAME_MODE_MOUSE)
+		{
+			//what a click on the usual title screen's New Game button does
+			int script = load_script("start-1", 1000, true);
+			if (script > 0 && locate(script, (char*)"CLICK")) run_script(script);
+			return 0;
+		}
+	}
+
+	if (s_phase == 0)
+	{
+		for (int skip = 0; skip < s_stride; skip++)
+		{
+			s_map++;
+			while (s_map <= 768 && g_MapInfo.loc[s_map] <= 0) s_map++;
+		}
+		if (s_map > 768) return -1;
+
+		//whatever the last screen was doing with the player ends here
+		g_dglos.g_talkInfo.active = false;
+		g_dglos.process_warp = 0;
+		g_dglos.g_bShowingBitmap.active = false;
+		g_dglos.g_stopEntireGame = 0;
+		g_dglos.g_gameMode = 3;
+		g_sprite[1].active = true;
+		g_sprite[1].brain = 1;
+		g_sprite[1].freeze = 0;
+		g_sprite[1].nocontrol = 0;
+		g_sprite[1].move_active = 0;
+		g_sprite[1].x = 300;
+		g_sprite[1].y = 200;
+		if (plife) *plife = 1000;
+		if (pmap) *pmap = s_map;
+
+		LogMsg("Tour: screen %d", s_map);
+		update_screen_time();
+		load_map(g_MapInfo.loc[s_map]);
+		BuildScreenBackground();
+		s_phase = 1;
+		return s_map;
+	}
+
+	char procs[3][20] = { "TALK", "HIT", "TOUCH" };
+	for (int i = 2; i < C_MAX_SPRITES_AT_ONCE; i++)
+	{
+		if (!g_sprite[i].active || g_sprite[i].script <= 0) continue;
+		if (IsBadScriptIndex(g_sprite[i].script) || g_scriptInstance[g_sprite[i].script] == NULL) continue;
+		*penemy_sprite = 1;
+		if (locate(g_sprite[i].script, procs[s_phase - 1])) run_script(g_sprite[i].script);
+	}
+	s_phase = (s_phase + 1) % 4;
+	return 0;
 }

@@ -796,6 +796,8 @@ bool IsDrawingDinkStatusBar();
 bool DinkSetInventoryPosition(CL_Vec2f vPos); //returns true if an item was actually set
 bool DinkCanRunScriptNow();
 bool DinkLoadPlayerScript(const string fileName);
+int DinkTourStep(int maxScreens); //see MenuTest.h, -tour
+bool DinkScriptExists(const string &name); //without path and extension, in the DMOD or the base game
 void DinkUnloadUnusedGraphicsByUsageTime(unsigned int timeMS);
 
 bool LoadState(string const &path, bool bLoadPathsOnly);

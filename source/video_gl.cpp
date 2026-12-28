@@ -374,10 +374,8 @@ void IDirectDrawSurface::UpdateShadowSurface()
 int IDirectDrawSurface::BltFast( int x, int y, IDirectDrawSurface *pSrcSurf, rtRect32 *pSrcRect, uint32 dwTrans )
 {
 
-	if (pSrcSurf)
-	{
-		pSrcSurf->UpdateLastUsedTime();
-	}
+	if (!pSrcSurf) return DD_OK; //its file is missing or broken, nothing to draw
+	pSrcSurf->UpdateLastUsedTime();
 
 	switch (m_mode)
 	{

@@ -15,6 +15,7 @@
 //  To add a check: add its DinkC below (keep it self-contained, jump past
 //  the FAIL line with a goto on success) and add its name to the list.
 //  Avoid else blocks and // comments inside the script, keep it simple.
+//  After "done" the script puts Dink on a normal screen, WASD_KEYS presses its keys there.
 //  AUTOTEST_DINKC_VERSION_TOKEN in the script is replaced with the app's version
 //  number (V2.09 -> 209) when the autotest writes the file.
 //  ***************************************************************
@@ -39,7 +40,10 @@ static const char * const AUTOTEST_DINKC_CHECKS[] =
 	"long_word",      //so is a 400 character word, the 14th on its line
 	"long_text",      //and text that is longer than a sprite holds, also once its variables are filled in
 	"bad_numbers",    //sprite, script, button, tile screen and sequence numbers that don't exist are ignored
-	"ini_numbers"     //the same for dink.ini lines (init() runs one)
+	"ini_numbers",    //the same for dink.ini lines (init() runs one)
+	"sprite_numbers", //sprites that move, walk, target and shadow with impossible numbers, a tile picture that is missing
+	"short_anim",     //an animation that uses set_frame_frame is replaced by one without pictures
+	"endless_scripts" //a script that starts itself and a loop of procedure calls are ended before the stack is full
 };
 
 static const char * const AUTOTEST_DINKC_DIZ = "DinkC autotest\r\nWritten and deleted by -autotest, safe to delete.\r\n";
@@ -171,7 +175,69 @@ numbers_done:
   }
   debug("DINKC_TEST: FAIL ini_numbers (a variable changed to &grow)");
 ini_done:
+  int &h1 = create_sprite(100, 250, 11, 341, 1);
+  sp_nohard(&h1, 1);
+  sp_mx(&h1, 90000);
+  int &h2 = create_sprite(100, 200, 9, 341, 1);
+  sp_speed(&h2, 150);
+  sp_base_walk(&h2, 340);
+  sp_target(&h2, 1);
+  int &h3 = create_sprite(100, 150, 9, 341, 1);
+  sp_target(&h3, 100000000);
+  int &h4 = create_sprite(100, 100, 9, 341, 1);
+  sp_base_walk(&h4, 100000000);
+  sp_dir(&h4, 1);
+  sp_base_walk(&h4, -5);
+  sp_dir(&h4, 4);
+  int &h5 = create_sprite(200, 100, 15, 341, 1);
+  sp_brain_parm(&h5, 100000000);
+  int &h6 = create_sprite(200, 150, 0, 341, 1);
+  sp_blood_seq(&h6, 100000000);
+  sp_blood_num(&h6, 1);
+  hurt(&h6, 1);
+  playsound(1, 22050, 0, 2000000000, 1);
+  say_xy("`", 10, 10);
+  &h6 = -2147483648;
+  &h6 / -1;
+  &h6 = math_mod(-2147483648, -1);
+  wait(400);
+  sp_active(&h1, 0);
+  sp_active(&h2, 0);
+  sp_active(&h3, 0);
+  sp_active(&h4, 0);
+  sp_active(&h5, 0);
+  if (&grow == 1234567890)
+  {
+    debug("DINKC_TEST: PASS sprite_numbers");
+    goto sprites_done;
+  }
+  debug("DINKC_TEST: FAIL sprite_numbers (a variable changed to &grow)");
+sprites_done:
+  init("set_frame_frame 14 3 14 1");
+  init("load_sequence_now graphics\nothing\x- 14 250");
+  sp_seq(1, 14);
+  wait(100);
+  init("load_sequence_now graphics\dink\idle\ds-i4- 14 250 30 78 -10 -8 12 9");
+  debug("DINKC_TEST: PASS short_anim");
+  &h1 = create_sprite(200, 200, 0, 341, 1);
+  sp_script(&h1, "endless1");
+  spawn("endless2");
+  wait(100);
+  sp_active(&h1, 0);
+  debug("DINKC_TEST: PASS endless_scripts");
   debug("DINKC_TEST: done");
+  wait(1);
+  &player_map = 440;
+  sp_x(1, 300);
+  sp_y(1, 250);
+  sp_brain(1, 1);
+  sp_base_walk(1, 70);
+  sp_base_attack(1, 100);
+  set_dink_speed(3);
+  set_mode(2);
+  reset_timer();
+  load_screen(440);
+  draw_screen();
 }
 
 void depth( void )
@@ -184,6 +250,27 @@ void depth( void )
     &d = &return;
   }
   return(&d);
+}
+)DINKC";
+
+static const char * const AUTOTEST_DINKC_ENDLESS1_C = R"DINKC(void main( void )
+{
+  sp_script(&current_sprite, "endless1");
+}
+)DINKC";
+
+static const char * const AUTOTEST_DINKC_ENDLESS2_C = R"DINKC(void main( void )
+{
+  int &i = 0;
+again:
+  &i += 1;
+  nothing();
+  if (&i < 1000) goto again;
+}
+
+void nothing( void )
+{
+  int &q = 1;
 }
 )DINKC";
 

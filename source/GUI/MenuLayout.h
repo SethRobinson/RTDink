@@ -27,6 +27,13 @@ float MenuColumnSizeX(float x);
 
 float MenuBottomY(float y); //the same distance from the bottom edge as in the original layout
 
+//Phones have a camera cutout and round corners at the sides.  How far from the side of the screen buttons and text
+//have to stay, 0 on a screen without them.  It's the same on both sides, so nothing jumps when the phone is turned
+//around.  Anything that isn't in the column above needs this.
+float MenuSideInset();
+float MenuTopInset();
+void UpdateMenuInsets(); //call each frame, lays out the menus and the touch controls again after a change
+
 //The add-on lists: how much wider than their picture the bars are, and where they start
 float MenuBarExtraX();
 float MenuBarX(float x);

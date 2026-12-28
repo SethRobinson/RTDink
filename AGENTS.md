@@ -21,7 +21,7 @@ Project operating instructions for AI assistants working in this repository.
 
 `script\TestAll.bat` runs every automated test and prints a PASS/FAIL/SKIP
 table (also written to `script\testruns\testall_summary.txt`), exit 0/1:
-the unit tests (`dinkc_goto`, `dmod_cleanup`, `dmod_files` and proton's
+the unit tests (`dinkc_goto`, `touch_stick`, `wasd_keys`, `dmod_cleanup`, `dmod_files` and proton's
 `archive_safety` and `image_safety` built with MSVC, plus
 `node tests/html5_loader.cjs`), then `TestWindows.bat` and `TestMenus.bat`. Pass `mac`, `linux`,
 `html5`, `ios` or `all` to also run those drivers (they need their builds and
@@ -40,6 +40,17 @@ built from `source/dink/misc_util.cpp` and `FFReader.cpp` with
 of the file; add `/fsanitize=address` when changing those readers).
 Android has a driver (`TestAndroid.bat`, below); `all` doesn't include it,
 since it needs an emulator or device running first.
+
+Never run two install tests or autotests in the same game folder at once: they
+write the same DMODs, saves and results. Runs side by side each need their own
+copy of the game, which is what `TestWindows.bat` and `TestMenus.bat` make.
+
+Test runs are silent and leave Continue alone (December 2026): `IsTestRun` in
+`App.cpp` mutes the sound for `-autotest`, `-showmenu`, `-tour` and `-silent`,
+and the first three never write the player's Continue file. Seth sits next to
+the devices: close the game on every phone, tablet and simulator as soon as a
+check is done (`adb shell am force-stop com.rtsoft.rtdink`, `xcrun devicectl
+device process terminate`), and close crashed test windows yourself.
 
 ### Install tests (`script\TestInstall*.bat`, December 2026)
 
@@ -113,10 +124,14 @@ leaves a picture of each in `script\testruns\menus\` (about a minute; `-Sizes
 1920x1080 -Menus main,about` picks). Look at the pictures after changing a
 menu, a PASS doesn't say it looks right. The options it uses are in
 `source\MenuTest.h` and work in any build: `-showmenu <name>`, `-touch`,
-`-zoomview`, `-iconsleft`, `-checklayout <ms>`, and `-winsize WxH` on Windows
+`-zoomview`, `-viewprompt`, `-press <button> <ms>`, `-iconsleft`,
+`-chat` (the choice menu, with the controls a conversation has), `-keys <list>`
+(keys and pictures at set times, see the header), `-checklayout <ms>`, and `-winsize WxH` on Windows
 and Linux.
 `-showmenu loading` holds the screen a game shows while it loads.
 A new menu gets a name there and in `TestMenus.ps1`.
+`main -press About 3200` takes its picture while the main menu slides out and
+the next one slides in, and fails if the main menu can't be seen beside it.
 
 ### DinkC goto regression
 
@@ -219,6 +234,18 @@ write, and loading it must leave nothing for the pass to fix (with the pass
 switched off the check fails, that was tried). A field added to
 `SanitizeLoadedState` gets a bad value in `SaveStateWithBadValues` too.
 
+`FULLSCREEN` (December 2026, results version 13, Windows only) goes into
+fullscreen and back three times in the new game: it must stay the same window,
+cover the monitor, come back to the same place, and the game clock must go on.
+It fails on the old way of switching, which made a new window each time.
+
+`WASD_KEYS` (December 2026, results version 11) presses the arrow keys and
+WASD in the new game (all must press and let go of a direction; on the web WASD
+must do nothing) and again in the DinkC test DMOD, which has a
+`story/key-83.c`: there WASD must not walk and the script must run.
+`STATE_ROUNDTRIP` also cuts a state file off at several places and each must be
+refused.
+
 `WARP_ANIMATED` (December 2026, results version 7) also runs in the new
 game, after `STATE_ROUNDTRIP`: it puts an editor warp on the screen as a
 repeating (brain 6) sprite with timer 0, touches it, and the warp must
@@ -259,6 +286,32 @@ follows now, keep to them:
   (saves), `SanitizeLoadedState` (state files), `SanitizeSmallMap` (a map
   screen). Add new fields that index something to those.
 - `FFReader` checks the index of a `dir.ff` against the file's size.
+- `LoadState(path, true)` walks through the whole state file first
+  (`StateFileIsComplete`) and refuses one that ends too early: a copy cut short
+  used to load halfway and crash. A block added to `SaveState` must be added
+  there too.
+
+- Bases (`base_walk` etc.) and a few other sprite numbers are kept as the
+  script set them, since scripts read them back, and checked where they are
+  used: `SeqIsActive(base+dir)`, the check after `animate:` in `ThinkSprite`,
+  `get_distance_and_dir`, `shadow_brain`. Do the same for a new one.
+- A script can be gone after any nested `process_line` or `run_script`: a
+  procedure that ends continues its caller from inside itself, which may kill
+  it. Check `g_scriptInstance[script]` before using it again.
+- `ScriptStackIsFull` ends a script when the stack is nearly used up (endless
+  recursion, a loop of procedure calls without a wait). It asks the system for
+  the real limit; phones have 1 MB, about 200 nested calls.
+- Pictures can be missing: `g_pSpriteSurface[pic]` and `g_tileScreens[i]` may
+  be NULL also after `check_pic_status` said true.
+
+The audit behind these (December 28, 2026) read all of `process_line` and what
+uses the stored numbers. Each hole was tried with a small DMOD in the old and
+the new build, then 48 DMODs of the library were toured in both (`-game <dir>
+-window -nofocus -tour 60 14`, see `source\MenuTest.h`; give every run its own
+copy of the game): no crashes, same screens, and the few differences in logs
+and pictures also showed up between two runs of the same build. Do that again after a
+change to the script code. The autotest's `sprite_numbers`, `short_anim` and
+`endless_scripts` cover the worst ones on every platform.
 
 Kept on purpose, real DMODs depend on it (the DMOD library was measured,
 see the limits in `process_line`): script lines up to 511 characters, words
@@ -287,8 +340,11 @@ make the next run's install checks fail ("no new dmod dir found"): remove
 Per-platform driver scripts (all honor `NO_PAUSE=1`, exit 0/1, copy artifacts
 to `script\testruns\<platform>\`, which is gitignored):
 
-- `script\TestWindows.bat` - runs `bin\winRTDink_Release GL.exe -autotest
-  -nofocus`; build first. `-nofocus` matters: Seth uses this PC while tests
+- `script\TestWindows.bat` - copies the built game to
+  `script\testruns\windows\run` (without saves, like a first start) and runs
+  `-autotest -nofocus` there, so the one in `bin` and its Continue file aren't
+  touched and can be played meanwhile; build first. A crash under `-nofocus`
+  writes `log.txt` and quits with code 3, without the "Dink crashed!" box. `-nofocus` matters: Seth uses this PC while tests
   run, and without it the window pauses as soon as it isn't in front.
   `DMODInstallMenu.cpp` used to force Windows run-in-background OFF after
   every download, which froze `-nofocus` runs at the next focus loss; it now
@@ -416,19 +472,129 @@ does not include them.
   pictures at 1024x768 are pixel for pixel the old ones: keep it that way.
 - Art is never stretched. `CreateMenuBackground`, `CreateMenuBottomBar` and
   `CreateMenuFire` repeat theirs mirrored to the sides and up (the fire
-  picture includes the wall behind it, so the two must stay aligned), and
+  picture includes the wall behind it, so the two must stay aligned, and
+  nothing may be drawn outside the menu's own screen: menus slide past each
+  other, and an overhang hid the one next to it in December 2026), and
   `CreateMenuWideBar` widens only the plain middle of a list bar.
 - A menu calls `SetMenuLayout(pBG, func)`; `func` runs when the menu is made
   and again when the window gets another shape. It moves the buttons and fills
   scroll areas again. New menus need one, or they keep the old layout after
   a resize or fullscreen toggle.
+- Fullscreen never changes the monitor's resolution. Windows: a borderless
+  window, always (December 2026; the option for a real mode is gone), and the
+  same window is kept (`g_bKeepWindowForFullscreen`, proton's AGENTS.md
+  "Fullscreen on Windows"). Linux: `SDL_WINDOW_FULLSCREEN_DESKTOP`. Mac: the
+  system's own fullscreen. The autotest's `FULLSCREEN` check (Windows only,
+  results version 13, so 16 tests there and 15 elsewhere) switches six times.
+  `-keys "8000f"` switches too.
 - The picture of the game itself didn't change: it is 4:3 inside the window
   (`RecomputeAspectRatio`) unless the player picks "Force screen stretching"
   or the zoomed touch view, which fill the screen by design. The touch
   controls hang on the bottom corners. The web page keeps its canvas at 4:3,
   so nothing changes there.
 
+### Camera cutouts and round corners (December 2026)
+
+- Phones draw the game under the camera cutout. No picture the game takes of
+  itself shows that: the chat menu's up arrow was hidden on an iPhone 17 Pro
+  while every test and picture looked fine, Seth had to find it.
+- `MenuSideInset()` (`MenuLayout.h`) is how far buttons and text must stay from
+  both sides, `MenuTopInset()` from the top. It comes from proton's
+  `GetScreenSafeInsets()`, which iOS and Android fill in. Everything in the
+  centered column (`MenuColumnX`) is clear anyway, anything else needs it.
+  `UpdateMenuInsets` lays things out again when the numbers change.
+- `TestMenus.bat` runs every menu on three such phones too (sizes ending in
+  `-island`, `-wide` and `-hole`, the option is `-notch`, in `MenuTest.h`). It
+  draws the cutouts and corners in red, on both sides since a phone can be held
+  either way, and fails if one hides a part of a button, text or the joypad.
+  A new kind of phone: add a row to `g_menuTestNotches` and a size to the script.
+- The real thing: `xcrun simctl io <id> screenshot --mask=black` shows a
+  simulator's cutout. On an Android 15 emulator `adb shell cmd overlay enable
+  com.android.internal.display.cutout.emulation.tall` adds one; the start
+  command is `am start -n com.rtsoft.rtdink/com.rtsoft.RTAndroidApp.Main`.
+  Android before 15 keeps the game out of the cutout by itself.
+
+### Touch controls (December 2026)
+
+- The joypad: `source/TouchStick.h` has all the math and no engine code
+  (`tests/touch_stick.cpp`), `FPSControlComponent` connects it to touches,
+  pictures and keys. A thumb on an arrow presses it like a d-pad, a thumb
+  anywhere else on that side of the screen gets the pad moved under it. The
+  pad follows a thumb that slides off, and directions and the dead zone have
+  some slack so nothing flickers. Dink only knows eight directions.
+- Size: about 21 mm on a phone (it was 14 mm), going by the shape of the
+  screen (`SetupPosition`): phones are 16:9 or longer, anything shorter is a
+  tablet and keeps the old size.
+- `IsInPadArea` leaves out the top row and every button in "Controls". The pad
+  gets touches before the buttons do, so a button that isn't a child of
+  "Controls" needs its own exception there.
+- The controls are made again all the time (status bar, view, dialogs).
+  `g_padHandOver` gives a thumb that is steering to the new pad.
+- Phones have round corners: `GetCornerInset` keeps the pause button and the
+  rabbit out of them, and `MenuSideInset` everything out of the camera cutout
+  (see above). Nothing moves at 4:3.
+- Touching the top of the screen asks before it switches the view
+  (`ViewPromptCreate`), it was too easy to do by accident.
+- Android turns with the phone between the two landscape sides
+  (`sensorLandscape`, which also ignores the rotation lock, since most people
+  have that on). iOS always did.
+- `ApplyAspectRatioGLMatrix` works its matrix out itself: the Android
+  emulator's driver returned a wrong one from `glGetFloatv`, which put the
+  game's picture left of the middle.
+- To try touches on the emulator: `adb shell input motionevent DOWN|MOVE|UP x
+  y`, `adb exec-out screencap -p`, and `adb emu sensor set acceleration
+  -9.8:0:0` to turn it around. Start the game with `--es parms '-showmenu game
+  -skip'`.
+
+### WASD (December 2026)
+
+- `source/WASDKeys.h` holds the rules (`tests/wasd_keys.cpp`), `App::OnRawKeyboard`
+  turns the raw W, A, S and D messages into raw arrow key messages, so walking,
+  choice menus and the inventory all get them without knowing about it.
+- A DMOD's own keys win: if W, A, S or D has a script (`story/key-87`, `65`,
+  `83`, `68`, `.c` or `.d`, in the DMOD or the base game), all four are off in
+  that game. About 1 in 12 library DMODs has one, mostly S.
+- Off while Alt or Command is held, while the on-screen keyboard is up, outside
+  a game, and on the web: there Ctrl is attack and Ctrl+W closes the tab, which
+  a page can't prevent.
+- A key that was pressed is always let go of again, also when the game loses
+  the focus. Android has no character for a letter while Ctrl is held; proton's
+  `AppOnKey` works the letter out from the keycode for the raw message.
+- On Windows the codes of the small letters are other keys (`a` is number pad
+  1), so only capitals count there.
+
+### Android loading screen (December 2026)
+
+- `res/drawable-nodpi/launch_screen.png` is a copy of `media/launch_screen.png`,
+  the picture iOS shows. Proton's `SharedActivity` shows a drawable of that name
+  until the game has drawn a few frames; apps without one don't change.
+- Android 12 and later put their own splash before it (the app icon in a
+  circle). The themes make that plain black.
+
+### The game clock and popups
+
+- Tips and questions stop the game clock and put it back when they are clicked
+  away (`gamePaused`). Leaving a menu without that leaves the clock stopped: no
+  controls, nothing moves, screens stay dark. `GameCreate` starts the clock
+  itself since December 2026; the autotest clicks tips away like a player.
+
+## Renderer per platform (December 2026)
+
+- Windows: proton's shader pipeline is the default (Seth confirmed it for 2.09),
+  `-fixedpipeline` gives the old renderer. Web: shader only. Mac, Linux, iOS and
+  Android: the old fixed-function renderer, their builds don't define
+  `RT_SHADER_PIPELINE_AVAILABLE`.
+- `bin\log.txt` says `ShaderPipeline: initialized` when it is in use. The game
+  falls back by itself only when the driver lacks the GL2 functions. Windows was
+  tested on an NVIDIA card only, older Intel and AMD graphics are untested.
+
 ## Building (verified July 2026)
+
+A Windows build alone doesn't prove the code compiles: `SendGUI(type, 0, 0)`
+built with MSVC and broke Android, Mac and Linux as ambiguous (December 2026, write
+`0.0f, 0.0f`). `gradlew assembleRelease` is the quickest check, under a minute
+after a small change. A failed build leaves the old APK, DMG or flatpak where it
+was, so check the exit code before testing one.
 
 ### Windows (Release GL x64)
 
@@ -569,8 +735,9 @@ have wanted.
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
-  needs newer proton); it now points at `fd8a9a4`
-  (SDL audio fix; `1a90d0c` has the screen that fits any shape, which the
+  needs newer proton); it now points at `0dab56a`
+  (screen safe insets, which the menus need; before that `fd8a9a4` for the SDL
+  audio fix; `1a90d0c` has the screen that fits any shape, which the
   menus need; before that `73c745a`
   for the image loader checks and `74b3c05` for `PACKED_DECODE` and the
   reworked archive reader). The Mac
@@ -676,6 +843,10 @@ December 27, 2026, not released yet):
   the release date.
 - `script/versions.php`: the `windows`, `osx` and `linux` lines.
 - `bin/version_history.txt`: a new entry (Seth edits the wording).
+  Only list what a player of the last released version would notice: check
+  each BUGFIX against that release's code (`git show v2.08:<file>`) and leave
+  out bugs that were made and fixed since, or that only this release would
+  have had. For the web version that means what was live on the site.
 
 All three are hosted at `https://www.rtsoft.com/dink/<file>`. README.md's
 download table links to these exact filenames, so don't rename anything.

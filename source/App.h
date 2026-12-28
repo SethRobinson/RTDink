@@ -44,6 +44,8 @@ enum eVideoFPS
 
 //#define RT_CHARTBOOST_ENABLED
 
+#include "WASDKeys.h"
+
 class App: public BaseApp
 {
 public:
@@ -96,6 +98,7 @@ public:
 	void SetGhostMode(bool bNew) { m_bGhostMode = bNew; }
 	bool UseClassicEscapeMenu();
 	vector<string> * GetReferenceToCommandLineParms() { return &m_commandLineParms; }
+	bool DoesCommandLineParmExist(string parm);
 	bool GetSystemNeedsTouchControls();
 	void OnGamepadConnected(Gamepad* pPad);
 	void OnGamepadDisconnected(eGamepadID id);
@@ -115,8 +118,10 @@ private:
 
 	void SaveAllData();
 	void OnPreEnterBackground(VariantList *pVList);
+	void OnRawKeyboard(VariantList *pVList);
+	bool WASDIsAllowed();
+	WASDKeys m_wasd;
 	void OniCadeDisconnected(GamepadProvider *pProvider);
-	bool DoesCommandLineParmExist(string parm);
 	float m_version;
 	string m_versionString;
 	int m_build;

@@ -9,10 +9,34 @@
 #define C_GUI_FADE_OUT_TIMER 400
 #define C_GUI_FADE_IN_TIMER 150
 
+//joypad.rttex is 256x256, this is how far the arrows reach from its middle
+const float C_PAD_IMAGE_RADIUS = 112;
+
+//The controls are made again when the status bar, the view and such change.  This hands a thumb that is
+//steering right then over to the new pad, otherwise Dink would stop until it's put down again.
+struct PadHandOver
+{
+	bool m_bValid;
+	uint32 m_finger;
+	float m_baseX, m_baseY;
+};
+
+static PadHandOver g_padHandOver = { false, 0, 0, 0 };
+
+static void OnInputWatchHandOver(VariantList *pVList)
+{
+	int msg = (int)pVList->Get(0).GetFloat();
+	if (msg != MESSAGE_TYPE_GUI_CLICK_START && msg != MESSAGE_TYPE_GUI_CLICK_END) return;
+	if (pVList->Get(2).GetUINT32() == g_padHandOver.m_finger) g_padHandOver.m_bValid = false; //not the same touch anymore
+}
 
 FPSControlComponent::FPSControlComponent()
 {
 	SetName("FPSControl");
+	m_pArrowEnt = NULL;
+	m_pKnobEnt = NULL;
+	m_finger = -1;
+	m_restTransparency = m_touchTransparency = 0;
 }
 
 FPSControlComponent::~FPSControlComponent()
@@ -22,87 +46,239 @@ FPSControlComponent::~FPSControlComponent()
 void FPSControlComponent::OnAdd(Entity *pEnt)
 {
 	EntityComponent::OnAdd(pEnt);
-	m_pArrowEnt = NULL;
-	m_pCenterBall = NULL;
-	m_pPos2d = &GetParent()->GetVar("pos2d")->GetVector2();
-	m_lastTouchDir = CL_Vec2f(0, 0); //the middle
-	
-	m_bTouchingArrows = false;
-	
-	//register ourselves to render if the parent does
-	GetParent()->GetFunction("OnRender")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnRender, this, _1));
-	GetParent()->GetFunction("OnUpdate")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnUpdate, this, _1));
-	
-	float guiTrans = GetApp()->GetVar("gui_transparency")->GetFloat();
-	GetApp()->GetVar("gui_transparency")->Set(guiTrans);
 
+	GetParent()->GetFunction("OnUpdate")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnUpdate, this, _1));
 	GetBaseApp()->m_sig_arcade_input.connect(1, boost::bind(&FPSControlComponent::OnArcadeInput, this, _1));	
 
-	m_arrowMinTransparency = guiTrans;
-	m_arrowMaxTransparency = rt_max(0.5f, guiTrans);
+	if (!GetApp()->GetUsingTouchScreen()) return;
 
-	//movement arrows?
+	m_restTransparency = GetApp()->GetVar("gui_transparency")->GetFloat();
+	m_touchTransparency = rt_max(0.5f, m_restTransparency);
 
-	if (GetApp()->GetUsingTouchScreen())
+	SetupPosition();
+
+	m_pArrowEnt = CreateOverlayEntity(GetParent(), "arrow_gui", "interface/large/joypad.rttex", 0, 0);
+	m_pKnobEnt = CreateOverlayEntity(GetParent(), "arrow_knob", "interface/large/joypad_knob.rttex", 0, 0);
+
+	Entity *pParts[2] = { m_pArrowEnt, m_pKnobEnt };
+	for (int i = 0; i < 2; i++)
 	{
-
-		m_pArrowEnt = CreateOverlayEntity(GetParent(), "arrow_gui", ReplaceWithDeviceNameInFileName("interface/iphone/arrows.rttex"), 0, 0);
-	
-		EntityComponent *pStripComp = m_pArrowEnt->AddComponent(new TouchStripComponent);
-		m_pArrowEnt->GetVarWithDefault(string("touchPadding"), Variant(CL_Rectf(100, 100, 100, 100)))->GetRect();
-		//m_pArrowEnt->AddComponent(new TouchHandlerComponent);
-		
-		//for speed, we've disabled movement message handling in App.cpp, but we actually want them just here, so we'll hardwire it
-		AddInputMovementFocusIfNeeded(m_pArrowEnt);
-
-		m_pArrowEnt->GetFunction("OnTouchStripUpdate")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnStripUpdate, this, _1));	
-		m_pArrowEnt->GetFunction("OnOverStart")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnOverStart, this, _1));	
-		m_pArrowEnt->GetFunction("OnOverEnd")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnOverEnd, this, _1));	
-		
-		GetParent()->GetParent()->GetFunction("OnKillingControls")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnKillingControls, this, _1));	
-		SetAlphaEntity(m_pArrowEnt, 0);
-		FadeEntity(m_pArrowEnt, true, m_arrowMinTransparency, 300, 0);
-	
-		//limit it to touches only on the left side of the screen
-
-		//m_pCenterBall = CreateOverlayEntity(m_pArrowEnt, "center_ball", "interface/center_ball.rttex",0,0);
-		
-		if (m_pCenterBall)
-		{
-			m_pCenterBall->GetVar("color")->Set(MAKE_RGBA(255,255,255,0));
-			//SetAlphaEntity(m_pCenterBall, 0);
-			SetAlignmentEntity(m_pCenterBall, ALIGNMENT_CENTER);
-		}
-
-		m_timeOfLastTouch = GetTick(TIMER_SYSTEM);
-		SetAlignmentEntity(m_pArrowEnt, ALIGNMENT_CENTER);
-		
-		CL_Vec2f vArrowPos = FlipXIfNeeded(CL_Vec2f((float)(int)MenuSizeX(80), MenuBottomY(240)));
-		if (IsIPAD())
-		{
-			if (IsInFlingMode())
-			{
-				vArrowPos = CL_Vec2f( FlipXIfNeeded(149-30), C_FLING_JOYSTICK_Y+MenuExtraY());
-			} else
-			{
-				vArrowPos = FlipXIfNeeded(CL_Vec2f(137-20, 651-80+MenuExtraY()));
-			}
-		}
-		
-		m_pArrowEnt->GetVar("pos2d")->Set(vArrowPos);
-		
-		
-		m_vArrowImageSizeOver2 = m_pArrowEnt->GetVar("size2d")->GetVector2()/2;
-
-        VariantList vList;
-		OnOverEnd(&vList);
+		SetAlignmentEntity(pParts[i], ALIGNMENT_CENTER);
+		SetScale2DEntity(pParts[i], CL_Vec2f(m_scale, m_scale));
+		SetAlphaEntity(pParts[i], 0);
+		FadeEntity(pParts[i], true, m_restTransparency, 300, 0);
 	}
-	
+	m_vDrawPos = CL_Vec2f(m_stick.GetBaseX(), m_stick.GetBaseY());
+	UpdatePicture();
+
+	//we do the touches ourselves, the pad can be used from a much bigger area than its picture
+	GetParent()->GetFunction("OnInput")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnInput, this, _1));
+
+	//for speed, we've disabled movement message handling in App.cpp, but we actually want them just here, so we'll hardwire it
+	AddInputMovementFocusIfNeeded(GetParent());
+	GetParent()->GetParent()->GetFunction("OnKillingControls")->sig_function.connect(1, boost::bind(&FPSControlComponent::OnKillingControls, this, _1));	
+
+	static bool bWatching = false;
+	if (!bWatching)
+	{
+		bWatching = true;
+		GetBaseApp()->m_sig_input.connect(&OnInputWatchHandOver);
+	}
+
+	ClearKeyInput();
+
+	if (g_padHandOver.m_bValid)
+	{
+		g_padHandOver.m_bValid = false;
+		TouchTrackInfo *pTouch = GetBaseApp()->GetTouch(g_padHandOver.m_finger);
+		if (pTouch && pTouch->IsDown() && !pTouch->WasHandled())
+		{
+			TakeFinger(g_padHandOver.m_finger);
+			m_stick.PressAround(g_padHandOver.m_baseX, g_padHandOver.m_baseY, pTouch->GetPos().x, pTouch->GetPos().y);
+			SendDirection();
+		}
+	}
 }
 
 void FPSControlComponent::OnRemove()
 {
+	if (m_finger != -1)
+	{
+		TouchTrackInfo *pTouch = GetBaseApp()->GetTouch(m_finger);
+		if (pTouch) pTouch->SetWasHandled(false);
+		m_finger = -1;
+		ClearKeyInput();
+	}
 	EntityComponent::OnRemove();
+}
+
+void FPSControlComponent::SetupPosition()
+{
+	//A phone is always about 65 mm high when it's held sideways, whatever its screen has to say about
+	//pixels, so the pad needs a third of that to fit a thumb.  Tablets are at least twice as high.  They
+	//can be told apart by their shape: phones are 16:9 or longer, tablets shorter than that.
+	bool bTest = GetApp()->DoesCommandLineParmExist("-touch"); //the layout test, see MenuTest.h
+	float phone = 0;
+	if (!IsDesktop() || bTest) phone = rt_min(1.0f, rt_max(0.0f, (MenuExtraX() - 256.0f) / 80.0f));
+
+	m_scale = 0.78f + phone*0.39f;
+	float radius = C_PAD_IMAGE_RADIUS*m_scale;
+
+	CL_Vec2f vHome(119, (float)(IsShowingStatusBar() ? 550 : 571));
+	if (phone > 0)
+	{
+		//next to the game's picture if there is room, away from the camera cutout
+		float strip = MenuExtraX()/2;
+		float x = rt_max(radius + 20, rt_min(strip - radius - 8, 190.0f));
+		vHome += (CL_Vec2f(x, 560) - vHome)*phone;
+	}
+	//It may still be too close to the cutout.  That's a pill in the middle of the side, so the round pad doesn't have
+	//to stay out of the whole strip
+	if (MenuSideInset() > 0) vHome.x = rt_max(vHome.x, MenuSideInset() + radius*0.78f);
+	vHome.y += MenuExtraY();
+	vHome.x = FlipXIfNeeded(vHome.x);
+
+	m_stick.SetHome(vHome.x, vHome.y, radius);
+	m_stick.SetLimits(radius*0.6f, radius*0.6f, GetScreenSizeXf() - radius*0.6f, GetScreenSizeYf() - radius*0.6f);
+}
+
+bool FPSControlComponent::IsShowingStatusBar()
+{
+	return g_dglo.GetActiveView() != DinkGlobals::VIEW_ZOOMED && IsDrawingDinkStatusBar();
+}
+
+//The part of the screen that belongs to the thumb: its side of the screen, without the top row and
+//without the other things that can be touched there, like the magic icon in the status bar.
+bool FPSControlComponent::IsInPadArea(CL_Vec2f vPos)
+{
+	if (vPos.y < MenuSizeY(95)) return false;
+	if (FlipXIfNeeded(vPos.x) > GetScreenSizeXf()*0.42f) return false;
+
+	EntityList *pChildren = GetParent()->GetParent()->GetChildren();
+	for (EntityList::iterator itor = pChildren->begin(); itor != pChildren->end(); itor++)
+	{
+		if (!(*itor)->GetComponentByName("Button2D", true)) continue;
+		CL_Vec2f vSize = (*itor)->GetVar("size2d")->GetVector2();
+		CL_Vec2f vTopLeft = (*itor)->GetVar("pos2d")->GetVector2() - GetAlignmentOffset(vSize, eAlignment((*itor)->GetVar("alignment")->GetUINT32()));
+		if (CL_Rectf(vTopLeft, CL_Sizef(vSize.x, vSize.y)).contains(vPos)) return false;
+	}
+	return true;
+}
+
+void FPSControlComponent::OnInput(VariantList *pVList)
+{
+	eMessageType msg = eMessageType(int(pVList->Get(0).GetFloat()));
+	if (msg != MESSAGE_TYPE_GUI_CLICK_START && msg != MESSAGE_TYPE_GUI_CLICK_MOVE && msg != MESSAGE_TYPE_GUI_CLICK_END) return;
+	if (!m_pArrowEnt || pVList->Get(2).GetType() != Variant::TYPE_UINT32) return;
+
+	CL_Vec2f vPos = pVList->Get(1).GetVector2();
+	int finger = (int)pVList->Get(2).GetUINT32();
+
+	if (msg == MESSAGE_TYPE_GUI_CLICK_END)
+	{
+		if (finger == m_finger) LetGo();
+		return;
+	}
+
+	if (finger == m_finger)
+	{
+		m_stick.Move(vPos.x, vPos.y);
+		SendDirection();
+		return;
+	}
+
+	//a new one.  A thumb that slides in from somewhere else and wasn't used by anything there is fine too
+	if (m_finger != -1) return;
+	TouchTrackInfo *pTouch = GetBaseApp()->GetTouch(finger);
+	if (!pTouch || pTouch->WasHandled() || !IsInPadArea(vPos)) return;
+
+	TakeFinger(finger);
+	m_stick.Press(vPos.x, vPos.y);
+	SendDirection();
+}
+
+void FPSControlComponent::TakeFinger(int finger)
+{
+	m_finger = finger;
+	GetBaseApp()->GetTouch(finger)->SetWasHandled(true, GetParent());
+	FadeEntity(m_pArrowEnt, false, m_touchTransparency, C_GUI_FADE_IN_TIMER);
+	FadeEntity(m_pKnobEnt, false, m_touchTransparency, C_GUI_FADE_IN_TIMER);
+}
+
+void FPSControlComponent::LetGo()
+{
+	m_finger = -1;
+	m_stick.Release();
+	ClearKeyInput();
+	FadeEntity(m_pArrowEnt, false, m_restTransparency, C_GUI_FADE_OUT_TIMER);
+	FadeEntity(m_pKnobEnt, false, m_restTransparency, C_GUI_FADE_OUT_TIMER);
+}
+
+void FPSControlComponent::OnKillingControls(VariantList *pVList)
+{
+	if (m_finger != -1)
+	{
+		g_padHandOver.m_bValid = true;
+		g_padHandOver.m_finger = m_finger;
+		g_padHandOver.m_baseX = m_stick.GetBaseX();
+		g_padHandOver.m_baseY = m_stick.GetBaseY();
+
+		TouchTrackInfo *pTouch = GetBaseApp()->GetTouch(m_finger);
+		if (pTouch) pTouch->SetWasHandled(false);
+		m_finger = -1;
+		ClearKeyInput(); //the new pad presses it again in the same frame if there is one
+	}
+
+	//it only fades out from here
+	RemoveFocusIfNeeded(GetParent());
+	m_pArrowEnt = NULL;
+	m_pKnobEnt = NULL;
+}
+
+void FPSControlComponent::SendDirection()
+{
+	ClearKeyInput();
+	switch (m_stick.GetDir())
+	{
+	case TouchStick::DIR_UP:  SendKey(DINK_INPUT_UP, true); break;
+	case TouchStick::DIR_UP_RIGHT:  SendKey(DINK_INPUT_RIGHT, true); SendKey(DINK_INPUT_UP, true); break;
+	case TouchStick::DIR_RIGHT:  SendKey(DINK_INPUT_RIGHT, true); break;
+	case TouchStick::DIR_DOWN_RIGHT:  SendKey(DINK_INPUT_RIGHT, true); SendKey(DINK_INPUT_DOWN, true);  break;
+	case TouchStick::DIR_DOWN:  SendKey(DINK_INPUT_DOWN, true);  break;
+	case TouchStick::DIR_DOWN_LEFT:  SendKey(DINK_INPUT_DOWN, true);  SendKey(DINK_INPUT_LEFT, true);  break;
+	case TouchStick::DIR_LEFT:  SendKey(DINK_INPUT_LEFT, true);  break;
+	case TouchStick::DIR_UP_LEFT:  SendKey(DINK_INPUT_LEFT, true);  SendKey(DINK_INPUT_UP, true);  break;
+	}
+}
+
+void FPSControlComponent::UpdatePicture()
+{
+	float knobX, knobY;
+	m_stick.GetKnobOffset(&knobX, &knobY);
+	m_pArrowEnt->GetVar("pos2d")->Set(m_vDrawPos);
+	m_pKnobEnt->GetVar("pos2d")->Set(m_vDrawPos + CL_Vec2f(knobX, knobY));
+}
+
+void FPSControlComponent::OnUpdate(VariantList *pVList)
+{
+	if (!m_pArrowEnt) return;
+
+	if (m_finger != -1)
+	{
+		TouchTrackInfo *pTouch = GetBaseApp()->GetTouch(m_finger);
+		if (!pTouch || !pTouch->IsDown()) LetGo(); //something else on the screen got the message
+	}
+
+	CL_Vec2f vTarget(m_stick.GetBaseX(), m_stick.GetBaseY());
+	if (m_finger != -1)
+	{
+		m_vDrawPos = vTarget;
+	}
+	else
+	{
+		m_vDrawPos += (vTarget - m_vDrawPos)*0.25f; //glide back
+	}
+	UpdatePicture();
 }
 
 void SendKey(eDinkInput key, bool bIsDown)
@@ -115,65 +291,6 @@ void SendKey(eDinkInput key, bool bIsDown)
 	{
 		g_dglo.m_dirInputFinished[key] = true;
 	}
-}
-
-void FPSControlComponent::ProcessLastJoystickReading()
-{
-	CL_Vec2f vDir = m_lastTouchDir;
-	vDir.normalize();
-
-	if (m_pCenterBall)
-	m_pCenterBall->GetVar("pos2d")->Set(m_vArrowImageSizeOver2+vDir* (rt_min(m_lastTouchDir.length(), 1) * 58));
-		
-	float deadSpace = 0.25f/2;
-	
-	if (IsInFlingMode())
-	{
-		deadSpace *= 1.4f;
-	} else
-	{
-		if (IsIPADSize) deadSpace *= 2;
-
-	}
-
-	if (m_lastTouchDir.length() < deadSpace)
-	{
-		//dead space
-		if (m_pCenterBall)
-		{
-			m_pCenterBall->GetVar("pos2d")->Set(m_vArrowImageSizeOver2);
-		}
-		return;
-	}
-
-	//convert to 360 degrees
-	int dir = (int(RAD2DEG(atan2(m_lastTouchDir.y, m_lastTouchDir.x))+(90)));
-
-	const int maxDirections = 8;
-	int finaldir = mod(dir+ (360/ (maxDirections*2)), 360)/ (360/maxDirections);
-
-	//nah, let's do 8 actually
-
-	//LogMsg("Pressing %s, which is dir %d (final: %d)", PrintVector2(m_lastTouchDir).c_str(), dir, finaldir);
-
-	switch (finaldir)
-	{
-	case 0:  SendKey(DINK_INPUT_UP, true); break;
-	case 1:  SendKey(DINK_INPUT_RIGHT, true); SendKey(DINK_INPUT_UP, true); break;
-
-	case 2:  SendKey(DINK_INPUT_RIGHT, true); break;
-	case 3:  SendKey(DINK_INPUT_RIGHT, true); SendKey(DINK_INPUT_DOWN, true);  break;
-	case 4:  SendKey(DINK_INPUT_DOWN, true);  break;
-
-	case 5:  SendKey(DINK_INPUT_DOWN, true);  SendKey(DINK_INPUT_LEFT, true);  break;
-	case 6:  SendKey(DINK_INPUT_LEFT, true);  break;
-	case 7:  SendKey(DINK_INPUT_LEFT, true);  SendKey(DINK_INPUT_UP, true);  break;
-	}
-}
-void FPSControlComponent::OnKillingControls(VariantList *pVList)
-{
-	RemoveFocusIfNeeded(m_pArrowEnt);
-	
 }
 
 void FPSControlComponent::OnArcadeInput(VariantList *pVList)
@@ -202,72 +319,10 @@ void FPSControlComponent::OnArcadeInput(VariantList *pVList)
 	}
 }
 
-
-void FPSControlComponent::OnOverStart(VariantList *pVList)
-{
-}
-
-void FPSControlComponent::OnOverEnd(VariantList *pVList)
-{
-	m_bTouchingArrows = false;
-	ClearKeyInput();
-	if (m_pCenterBall)
-	m_pCenterBall->GetVar("color")->Set(MAKE_RGBA(255,255,255,0));
-
-	//m_pArrowEnt->GetVar("alpha")->Set(1.0f);
-	FadeEntity(m_pArrowEnt, false, m_arrowMinTransparency, C_GUI_FADE_OUT_TIMER);
-	if (m_pCenterBall)
-	FadeEntity(m_pCenterBall, false, 0.0, C_GUI_FADE_OUT_TIMER/3);
-}
-
 void FPSControlComponent::ClearKeyInput()
 {
 	SendKey(DINK_INPUT_UP, false);
 	SendKey(DINK_INPUT_DOWN, false);
 	SendKey(DINK_INPUT_LEFT, false);
 	SendKey(DINK_INPUT_RIGHT, false);
-}
-
-void FPSControlComponent::ProcessArrowInput(CL_Vec2f vDir)
-{
-	if (m_bTouchingArrows || 1)
-	{
-		m_lastTouchDir = vDir*2 - CL_Vec2f(1, 1);
-
-		//update current position
-		ClearKeyInput();
-		ProcessLastJoystickReading();
-	} else
-	{
-		//	m_lastTouchDir = CL_Vec2f(0,0);
-		if (m_pCenterBall)
-			m_pCenterBall->GetVar("pos2d")->Set(m_lastTouchDir);
-	}
-}
-
-void FPSControlComponent::OnStripUpdate(VariantList *pVList)
-{
-	if (!m_bTouchingArrows)
-	{
-		m_bTouchingArrows = true;
-		//m_pArrowEnt->GetVar("pos2d")->Set( ConvertEntityClickToScreenCoords(pVList->Get(0).GetVector2(), pVList->Get(1).GetEntity()));
-		//ProcessArrowInput(pVList->Get(1).GetVector2());
-		if (m_pCenterBall)
-			m_pCenterBall->GetVar("color")->Set(MAKE_RGBA(255,255,255,255));
-
-		FadeEntity(m_pArrowEnt, false, m_arrowMaxTransparency, C_GUI_FADE_IN_TIMER);
-		if (m_pCenterBall)
-		FadeEntity(m_pCenterBall, false, m_arrowMaxTransparency, C_GUI_FADE_OUT_TIMER/3);
-
-	}
-	ProcessArrowInput(pVList->Get(1).GetVector2());
-}
-
-void FPSControlComponent::OnRender(VariantList *pVList)
-{
-	CL_Vec2f vFinalPos = pVList->m_variant[0].GetVector2()+*m_pPos2d;
-}
-
-void FPSControlComponent::OnUpdate(VariantList *pVList)
-{
 }

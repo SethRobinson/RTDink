@@ -414,7 +414,8 @@ static void PauseMenuLayout(Entity *pMenu, bool bScreenChanged)
 
 	MoveMenuEntity(pMenu, "PauseBackdrop", vCenter.x, vCenter.y);
 	MoveMenuEntity(pMenu, "PauseTextBG", vCenter.x, vCenter.y + MenuSizeY(-30));
-	MoveMenuEntity(pMenu, "Debug", GetScreenSizeXf() - MenuSizeX(40), MenuSizeY(20));
+	float debugWidth = GetSize2DEntity(pMenu->GetEntityByName("Debug")).x;
+	MoveMenuEntity(pMenu, "Debug", GetScreenSizeXf() - rt_max(MenuSizeX(40), MenuSideInset() + debugWidth/2), MenuSizeY(20) + MenuTopInset());
 
 	//between the text and the edge of the screen
 	float saveX = MenuColumnX(85);

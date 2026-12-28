@@ -4,10 +4,11 @@
 # settings in bin\ are never touched and the shapes can run at the same time.  source\MenuTest.h has the
 # command line options it uses.  Exit code 0 = everything was on the screen, 1 = something wasn't.
 param(
-	[string[]]$Sizes = @('1024x768', '1365x768', '1670x768', '1024x1365'),   # 4:3, 16:9, iPhone, tall
-	[string[]]$Menus = @('main', 'about', 'options', 'dmod', 'browse', 'load', 'readtext', 'url', 'install',
+	# 4:3, 16:9, iPhone, tall, and phones with a camera cutout and round corners (see -notch in MenuTest.h)
+	[string[]]$Sizes = @('1024x768', '1365x768', '1670x768', '1024x1365', '1670x768-island', '1662x768-wide', '1706x768-hole'),
+	[string[]]$Menus = @('main', 'main -press About 3200', 'about', 'options', 'dmod', 'browse', 'load', 'readtext', 'url', 'install',
 		'popup1', 'popup2', 'popup3', 'log', 'loading', 'game', 'pause',
-		'options -touch', 'game -touch', 'game -touch -iconsleft', 'game -touch -zoomview', 'pause -touch', 'debug -nowarning')
+		'options -touch', 'game -touch', 'game -touch -iconsleft', 'game -touch -zoomview', 'game -touch -viewprompt', 'game -touch -chat', 'game -touch -chat -zoomview', 'pause -touch', 'debug -nowarning')
 )
 $ErrorActionPreference = 'Stop'
 # "powershell -File" hands over a list as one string
@@ -20,9 +21,36 @@ $exe = Join-Path $bin 'winRTDink_Release GL.exe'
 if (-not (Test-Path -LiteralPath $exe)) { Write-Host "ERROR: $exe not found. Build it first, see AGENTS.md."; exit 1 }
 New-Item -ItemType Directory -Force $out | Out-Null
 
-$job = {
-	param($size, $menus, $bin, $out, $exe)
+# When a button on the main menu is pressed, it slides out to the right while the next menu slides in from
+# the left.  Finds the main menu's logo (from the picture of the resting menu) in the picture taken halfway.
+# Returns the average color difference at the best place, it's a high number if something covers the menu.
+$slideCheck = {
+	param($restFile, $slideFile)
 	Add-Type -AssemblyName System.Drawing
+	$rest = New-Object Drawing.Bitmap $restFile
+	$slide = New-Object Drawing.Bitmap $slideFile
+	$w = $rest.Width; $h = $rest.Height; $best = 999.0
+	for ($d = [int]($w * 0.55); $d -le $w * 0.67; $d++)
+	{
+		$sum = 0; $n = 0
+		foreach ($yPart in 0.1, 0.14, 0.18, 0.22, 0.26, 0.3)
+		{
+			for ($x = $d + 10; $x -lt $w - 5; $x += 12)
+			{
+				$a = $slide.GetPixel($x, [int]($h * $yPart)); $b = $rest.GetPixel($x - $d, [int]($h * $yPart))
+				$sum += [Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B); $n++
+			}
+		}
+		if ($sum / $n -lt $best) { $best = $sum / $n }
+	}
+	$rest.Dispose(); $slide.Dispose()
+	$best
+}
+
+$job = {
+	param($size, $menus, $bin, $out, $exe, $slideCheck)
+	Add-Type -AssemblyName System.Drawing
+	$pixels, $notch = $size -split '-'
 	$dir = Join-Path $out "run_$size"
 	New-Item -ItemType Directory -Force $dir | Out-Null
 	foreach ($d in 'audio', 'interface', 'dink')
@@ -51,8 +79,9 @@ $job = {
 		{
 			if (Test-Path -LiteralPath "$dir\$f") { Remove-Item -LiteralPath "$dir\$f" -Force }
 		}
-		$ms = if ($menu -match '^pause') { 8500 } elseif ($menu -match '^(game|browse)') { 7000 } else { 3500 }
-		$parms = "-window -skip -nofocus -winsize $size -showmenu $menu -checklayout $($ms - 500) -autoscreenshot shot.bmp $ms -autoquit"
+		$ms = if ($menu -match '^pause') { 8500 } elseif ($menu -match '^(game|browse)') { 7500 } else { 3500 }
+		$parms = "-window -skip -nofocus -winsize $pixels -showmenu $menu -checklayout $($ms - 500) -autoscreenshot shot.bmp $ms -autoquit"
+		if ($notch) { $parms += " -notch $notch" }
 		if ($menu -match '^(browse|install)') { $parms += ' -autoscreenshotfps 62' }   # they wait for the network
 		$p = Start-Process -FilePath "$dir\dink_menutest.exe" -ArgumentList $parms -WorkingDirectory $dir -PassThru
 		$result = 'no result'
@@ -63,17 +92,27 @@ $job = {
 		if (Test-Path -LiteralPath "$dir\shot.bmp")
 		{
 			$im = [Drawing.Image]::FromFile("$dir\shot.bmp")
-			if ("$($im.Width)x$($im.Height)" -ne $size) { $result = "the picture is $($im.Width)x$($im.Height)`n$result" }
+			if ("$($im.Width)x$($im.Height)" -ne $pixels) { $result = "the picture is $($im.Width)x$($im.Height)`n$result" }
 			$im.Save($picture, [Drawing.Imaging.ImageFormat]::Png)
 			$im.Dispose()
 		}
 		else { $result = "no picture`n$result" }
+		if ($menu -match '^main -press' -and -not $notch -and $result -match '^SUMMARY: PASS')
+		{
+			$rest = Join-Path $out "main_$size.png"
+			if ($menus -notcontains 'main') { $result = "add main to -Menus, the slide is compared with it`n$result" }
+			else
+			{
+				$difference = & ([scriptblock]::Create($slideCheck)) $rest $picture
+				if ($difference -gt 12) { $result = "the main menu isn't visible while it slides out (difference $difference)`n$result" }
+			}
+		}
 		[pscustomobject]@{ Size = $size; Menu = $menu; Pass = ($result -match '^SUMMARY: PASS'); Result = $result }
 	}
 }
 
 Write-Host "Opening $($Menus.Count) menus at $($Sizes.Count) window shapes (small windows open behind the others)..."
-$jobs = foreach ($s in $Sizes) { Start-Job -ScriptBlock $job -ArgumentList $s, $Menus, $bin, $out, $exe }
+$jobs = foreach ($s in $Sizes) { Start-Job -ScriptBlock $job -ArgumentList $s, $Menus, $bin, $out, $exe, "$slideCheck" }
 $results = @($jobs | Wait-Job | Receive-Job)
 $jobs | Remove-Job
 $failed = @($results | Where-Object { -not $_.Pass })

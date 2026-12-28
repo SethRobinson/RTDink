@@ -63,6 +63,37 @@ void ShowQuickMessageBottom(string msg)
 
 }
 
+//Asks before it switches between the normal and the zoomed in view
+
+static bool IsShowingViewPrompt()
+{
+	Entity *pMenu = GetEntityRoot()->GetEntityByName("GameMenu");
+	return pMenu && pMenu->GetVar("viewPrompt")->GetUINT32() != 0;
+}
+
+static void OnViewPromptAnswer(VariantList *pVList) //0=the game menu, 1=name of the button
+{
+	pVList->Get(0).GetEntity()->GetVar("viewPrompt")->Set(uint32(0));
+	if (pVList->Get(1).GetString() == "ViewSwitch") g_dglo.ToggleView();
+}
+
+void ViewPromptCreate()
+{
+	Entity *pMenu = GetEntityRoot()->GetEntityByName("GameMenu");
+	if (!pMenu || IsShowingViewPrompt() || pMenu->GetEntityByName("PauseMenu")) return;
+	if (GetEntityRoot()->GetEntityByName("pop_up") || DinkIsDoingScreenTransition()) return;
+
+	pMenu->GetVar("viewPrompt")->Set(uint32(1));
+	KillControls();
+
+	//nothing may stay pressed while it's open
+	for (int i = 0; i < DINK_INPUT_COUNT; i++) g_dglo.m_dirInputFinished[i] = true;
+
+	string msg = "You touched the top of the screen.\n\n";
+	msg += g_dglo.GetActiveView() == DinkGlobals::VIEW_ZOOMED ? "Go back to the normal view?" : "Switch to a more zoomed in view?";
+	PopUpCreate(pMenu, msg, "", "ViewKeep", "No", "ViewSwitch", "Yes", false);
+}
+
 void GameOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sent from
 {
 	Entity *pEntClicked = pVList->m_variant[1].GetEntity();
@@ -70,6 +101,7 @@ void GameOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sent fr
 	Entity *pMenu = GetEntityRoot()->GetEntityByName("GameMenu");
 
 	if (pMenu->GetEntityByName("PauseMenu")) return;
+	if (IsShowingViewPrompt()) return;
 
 	//LogMsg("Clicked %s entity at %s", pEntClicked->GetName().c_str(),pVList->m_variant[1].Print().c_str());
 
@@ -197,8 +229,7 @@ void GameOnSelect(VariantList *pVList) //0=vec2 point of click, 1=entity sent fr
 
 	if (pEntClicked->GetName() == "viewMode")
 	{
-		LogMsg("Got viewmode command");
-		g_dglo.ToggleView();
+		ViewPromptCreate(); //too easy to touch by accident to just do it
 		return;
 	}
 
@@ -298,6 +329,8 @@ void AddViewModeHotspot(Entity *pBG)
 	//most of the top of the screen, without the corners that have other things to touch
 	float leftSpace = MenuSizeX(GetApp()->GetIconsOnLeft() ? 100.0f : 70.0f);
 	float rightSpace = MenuSizeX(GetApp()->GetIconsOnLeft() ? 110.0f : 100.0f);
+	leftSpace = rt_max(leftSpace, MenuSideInset() + 80); //the pause and rabbit buttons are moved in by that
+	rightSpace = rt_max(rightSpace, MenuSideInset() + 80);
 
 	Entity * pButtonEntity = CreateButtonHotspot(pBG, "viewMode", CL_Vec2f(leftSpace, 0), CL_Vec2f(GetScreenSizeXf()-leftSpace-rightSpace, MenuSizeY(35)));
 	pButtonEntity->GetVar("color")->Set(MAKE_RGBA(255,0,0,0));
@@ -344,6 +377,21 @@ CL_Vec2f FlipXIfNeeded(CL_Vec2f vPos)
 	return vPos;
 }
 
+//Phones have round corners that cut off what is in them.  How far to move something away from there;
+//nothing on a 4:3 screen, tablets have only small ones.
+static CL_Vec2f GetCornerInset()
+{
+	return CL_Vec2f(32, 22)*rt_min(1.0f, MenuExtraX() / 256.0f);
+}
+
+//Where a button at the right side of the screen starts, to be given to FlipXIfNeeded.  distance is where it goes on
+//a screen without a camera cutout
+static float GetRightButtonX(float distance)
+{
+	const float buttonWidth = 128;
+	return GetScreenSizeXf() - rt_max(distance, MenuSideInset() + buttonWidth);
+}
+
 void AddSpeedUpButton(Entity *pBG)
 {
 
@@ -356,7 +404,7 @@ void AddSpeedUpButton(Entity *pBG)
 
 	if (IsIPADSize)
 	{
-		vPos = CL_Vec2f(FlipXIfNeeded(GetScreenSizeXf()-4), 4);
+		vPos = CL_Vec2f(FlipXIfNeeded(GetScreenSizeXf() - rt_max(4 + GetCornerInset().x, MenuSideInset())), 4 + rt_max(GetCornerInset().y, MenuTopInset()));
 	}
 
 
@@ -402,6 +450,18 @@ void OnGameProcessHWKey(VariantList *pVList)
 
 	if (pVList->Get(2).GetUINT32() == VIRTUAL_KEY_BACK)
 	{
+		if (IsShowingViewPrompt())
+		{
+			//means no
+			Entity *pPopUp = GetEntityRoot()->GetEntityByName("pop_up");
+			Entity *pNo = pPopUp ? pPopUp->GetEntityByName("ViewKeep") : NULL;
+			if (pNo)
+			{
+				VariantList vList(CL_Vec2f(0, 0), pNo);
+				pNo->GetFunction("OnButtonSelected")->sig_function(&vList);
+			}
+			return;
+		}
 
 		g_dglo.m_dirInput[DINK_INPUT_BUTTON5] = true;
 		g_dglo.m_dirInputFinished[DINK_INPUT_BUTTON5] = true;
@@ -529,7 +589,7 @@ void BuildInventoryControls(float fadeTimeMS)
 		//add an actual selection button
 
 		Entity *pButtonEntity =  CreateOverlayButtonEntity(pBG, "select", ReplaceWithLargeInFileName("interface/iphone/button_arrow_back.rttex"), 
-			FlipXIfNeeded(GetScreenSizeXf()-160), 120);
+			FlipXIfNeeded(GetRightButtonX(160)), 120);
 		pButtonEntity->GetVar("alpha")->Set(GetApp()->GetVar("gui_transparency")->GetFloat());
 		//FadeInEntity(pButtonEntity);
 		pButtonEntity->GetShared()->GetFunction("OnButtonSelected")->sig_function.connect(&GameOnSelect);
@@ -631,7 +691,7 @@ void BuildControls(float fadeTimeMS)
 
 			if (IsIPADSize)
 			{
-			 iconX = FlipXIfNeeded(GetScreenSizeXf()-160);
+			 iconX = FlipXIfNeeded(GetRightButtonX(160));
 			 iconStartY = 120 + MenuExtraY(); //near the thumb on a tall screen
 			 iconSpacerY = MenuSizeY(72);
 
@@ -646,7 +706,7 @@ void BuildControls(float fadeTimeMS)
 			//adjust for fullscreen view
 			if (IsIPADSize)
 			{
-				iconX = FlipXIfNeeded(GetScreenSizeXf()-134);
+				iconX = FlipXIfNeeded(GetRightButtonX(134));
 				iconStartY = 100 + MenuExtraY();
 				iconSpacerY = MenuSizeY(72);
 
@@ -781,45 +841,6 @@ void BuildControls(float fadeTimeMS)
 		{
 			Entity *pVirtualStickEnt = pBG->AddEntity(new Entity());
 			pVirtualStickEnt->AddComponent(new FPSControlComponent);
-
-			if (GetApp()->GetUsingTouchScreen())
-			{
-			
-				bool moveStick = false;
-
-				if (g_dglo.GetActiveView() != DinkGlobals::VIEW_ZOOMED && IsDrawingDinkStatusBar())
-				{
-					moveStick = true;
-					//ignore touches around the magic button
-					Entity *pVirtualStickArrowEnt = pBG->GetEntityByName("arrow_gui"); //in case we need it later on
-					
-					/*
-					EntityComponent *pFilter = pVirtualStickArrowEnt->AddComponent(new FilterInputComponent);
-					pFilter->GetVar("mode")->Set(uint32(FilterInputComponent::MODE_IGNORE_ABSOLUTE_CLIP_RECT));
-					pFilter->GetVar("clipRect")->Set(CL_Rectf(iPhoneMapX(113), iPhoneMapY(272),iPhoneMapX(113+55), iPhoneMapY(272+46)));
-					*/
-				}
-
-				if (moveStick)
-				{
-					//make some changes to the virtual pad arrow to fit this layout better
-					Entity *pVirtualStickArrowEnt = pBG->GetEntityByName("arrow_gui"); //in case we need it later on
-
-					CL_Vec2f vArrowPos = CL_Vec2f(FlipXIfNeeded(iPhoneMapX(80)), iPhoneMapY(201));
-
-					if (IsIPADSize)
-					{
-						vArrowPos = CL_Vec2f( FlipXIfNeeded(149-30), 520+30+MenuExtraY());
-						if (IsInFlingMode())
-						{
-
-							vArrowPos.y = C_FLING_JOYSTICK_Y+MenuExtraY();
-						}
-					}
-
-					pVirtualStickArrowEnt->GetVar("pos2d")->Set(vArrowPos);
-				}
-			}
 		}
 		break;
 
@@ -904,6 +925,11 @@ void BuildDialogModeControls(float fadeTimeMS)
 	vUpArrowPos.y += MenuExtraY();
 	vDownArrowPos.y += MenuExtraY();
 	vOkPos += CL_Vec2f(MenuExtraX(), MenuExtraY());
+
+	//and out from under the camera cutout, it hid the up arrow on phones
+	vUpArrowPos.x = rt_max(vUpArrowPos.x, MenuSideInset());
+	vDownArrowPos.x = rt_max(vDownArrowPos.x, MenuSideInset());
+	vOkPos.x = GetRightButtonX(GetScreenSizeXf() - vOkPos.x);
 
 	if (IsInFlingMode())
 	{
@@ -1247,7 +1273,7 @@ void OnArcadeInput(VariantList *pVList)
 
 				if (pMenu)
 				{
-					if (!pMenu->GetEntityByName("PauseMenu"))
+					if (!pMenu->GetEntityByName("PauseMenu") && !IsShowingViewPrompt())
 					{
 						pMenu->RemoveComponentByName("FocusInput");
 						KillConsoleIfActive();
@@ -1399,7 +1425,9 @@ void UpdatePauseMenuPosition(Entity *pBG)
 
 	if (IsLargeScreen())
 	{
-		vPausePos = CL_Vec2f(27,0);
+		vPausePos = CL_Vec2f(27,0) + GetCornerInset();
+		vPausePos.x = rt_max(vPausePos.x, MenuSideInset());
+		vPausePos.y = rt_max(vPausePos.y, MenuTopInset());
 	}
 
 	vPausePos.x = FlipXIfNeeded(vPausePos.x);
@@ -1457,6 +1485,8 @@ void GameFinishLoading(Entity *pBG)
 
 	pBG->GetShared()->GetFunction("OnRender")->sig_function.connect(&OnGameMenuRender);
 	pBG->GetShared()->GetFunction("OnDelete")->sig_function.connect(&OnGameMenuDelete);
+	pBG->GetFunction("ViewKeep")->sig_function.connect(&OnViewPromptAnswer);
+	pBG->GetFunction("ViewSwitch")->sig_function.connect(&OnViewPromptAnswer);
 	
 	GetBaseApp()->m_sig_arcade_input.connect(pBG->GetFunction("OnArcadeInput")->sig_function);
 	pBG->GetShared()->GetFunction("OnArcadeInput")->sig_function.connect(&OnArcadeInput);
@@ -1561,6 +1591,7 @@ void GameLoadPiece(VariantList *pVList)
 		
 			if (!bSuccess)
 			{
+				//too old, or not all of it is there
 				RemoveFile(stateToLoad, false);
 				WriteLastPathSaved("");
 				Entity *pMenu = DinkQuitGame();
@@ -1610,6 +1641,10 @@ static void LoadingScreenLayout(Entity *pLoading, bool bScreenChanged)
 
 Entity * GameCreate(Entity *pParentEnt, int gameIDToLoad, string stateToLoad, string msgToShow)
 {
+	//a tip or question of an earlier menu that is still open would have left the clock stopped, and then the game
+	//comes up with nothing in it moving and no controls
+	GetBaseApp()->SetGameTickPause(false);
+
 	Entity *pBG = pParentEnt->AddEntity(new Entity("GameMenu"));
 	AddFocusIfNeeded(pBG);
 	Entity *pLoading = CreateMenuBackground(pBG, "game_loading");

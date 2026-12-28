@@ -206,7 +206,7 @@ if (IsDesktop())
 	msg += \
 		"`wNOTE:```8 Click and drag anywhere to scroll, this was originally written for mobile so it's weird.``\n\nKeyboard controls:\n\n"\
 		"Esc ``-`8 Bring up the game menu/pause``\n"\
-		"Arrow keys ``-`8 Movement/menu selections``\n"\
+		"Arrow keys ``or `wW A S D ``-`8 Movement/menu selections``\n"\
 		"Ctrl ``- `8Attack\n``"\
 		"Shift ``- `8Magic\n``"\
 		"Enter ``- `8Inventory screen/Inventory select\n``"\
@@ -232,7 +232,7 @@ if (IsDesktop())
 	//macOS
     msg += \
         "Esc ``-`8 Bring up the game menu/pause``\n"\
-        "Arrow keys ``-`8 Movement/menu selections``\n"\
+        "Arrow keys ``or `wW A S D ``-`8 Movement/menu selections``\n"\
         "Ctrl ``- `8Attack\n``"\
         "Shift ``- `8Magic\n``"\
         "Enter ``- `8Inventory screen/Inventory select\n``"\
@@ -249,7 +249,7 @@ if (IsDesktop())
 	//linux
     msg += \
         "Esc ``-`8 Bring up the game menu/pause``\n"\
-        "Arrow keys ``-`8 Movement/menu selections``\n"\
+        "Arrow keys ``or `wW A S D ``-`8 Movement/menu selections``\n"\
         "Ctrl ``- `8Attack\n``"\
         "Shift ``- `8Magic\n``"\
         "Enter ``- `8Inventory screen/Inventory select\n``"\
@@ -267,7 +267,7 @@ if (IsDesktop())
 	//android
 	msg += \
 		"`6Here are some tips and info to get started.\n"\
-		"\n`wControl mode - Virtual Joypad:`` This is the default control method, simple to use.\n"\
+		"\n`wControl mode - Virtual Joypad:`` This is the default control method. Press the arrows, or put your thumb down anywhere near the pad: it moves there and you steer from that spot.\n"\
 		"\n`wControl mode - Drag Anywhere:`` This control scheme allows you to draw an angle with your finger and dink will walk in that angle. It doesn't matter where you draw it on the screen. As long as you don't let your finger up, he'll keep moving.\n"\
 		"\n`wiCade:`` Pair the iCade with your device, then start the game.  Choose `$Use iCade Controller Mode`` from the options menu.\n"\
 		"\n`wHW Keyboard:`` If your device has a hardware keyboard, you can use WASZ to move, I for inventory, shift for punch, enter/menu for magic, space to talk.\n"\
@@ -288,7 +288,7 @@ if (IsDesktop())
 	//android
 	msg += \
 		"`6Here are some tips and info to get started.\n"\
-		"\n`wControl mode - Virtual Joypad:`` This is the default control method, simple to use.\n"\
+		"\n`wControl mode - Virtual Joypad:`` This is the default control method. Press the arrows, or put your thumb down anywhere near the pad: it moves there and you steer from that spot.\n"\
 		"\n`wControl mode - Drag Anywhere:`` This control scheme allows you to draw an angle with your finger and dink will walk in that angle. It doesn't matter where you draw it on the screen. As long as you don't let your finger up, he'll keep moving.\n"\
 	
 		"\n`wPushing:`` If you make Dink walk against an object for one second, he will begin to push it.  Useful when you see rocks blocking cave entrances.\n"\
@@ -308,7 +308,7 @@ if (IsDesktop())
 //iphone
 	msg += \
 		"`6Here are some tips and info to get started.\n"\
-		"\n`wControls - Virtual Joypad:`` This is the default control method, simple to use.\n"\
+		"\n`wControls - Virtual Joypad:`` This is the default control method. Press the arrows, or put your thumb down anywhere near the pad: it moves there and you steer from that spot.\n"\
 		"\n`wControls - Drag Anywhere:`` This control scheme allows you to draw an angle with your finger and dink will walk in that angle. It doesn't matter where you draw it on the screen. As long as you don't let your finger up, he'll keep moving.\n"\
 		"\n`wPushing:`` If you make Dink walk against an object for one second, he will begin to push it.  Useful when you see rocks blocking cave entrances.\n"\
 		"\n`wTrees:`` Some trees can be burned down with magic to reveal secrets.\n"\
@@ -320,7 +320,7 @@ if (IsDesktop())
 	{
 		msg += \
 			"`6Here are some tips and info to get started.\n"\
-			"\n`wControls - Virtual Joypad:`` This is the default control method, simple to use.\n"\
+			"\n`wControls - Virtual Joypad:`` This is the default control method. Press the arrows, or put your thumb down anywhere near the pad: it moves there and you steer from that spot.\n"\
 			"\n`wControls - Drag Anywhere:`` This control scheme allows you to draw an angle with your finger and dink will walk in that angle. It doesn't matter where you draw it on the screen. As long as you don't let your finger up, he'll keep moving.\n"\
 			"\n`wPushing:`` If you make Dink walk against an object for one second, he will begin to push it.  Useful when you see rocks blocking cave entrances.\n"\
 			"\n`wTrees:`` Some trees can be burned down with magic to reveal secrets.\n"\

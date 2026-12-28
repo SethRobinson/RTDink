@@ -14,7 +14,7 @@
         <activity
             android:name=".Main"
             android:configChanges="keyboard|keyboardHidden|orientation"
-			android:screenOrientation="landscape"
+			android:screenOrientation="sensorLandscape"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

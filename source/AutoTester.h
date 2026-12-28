@@ -21,4 +21,6 @@ void AutoTesterInit();       //call once, right before the first MainMenuCreate
 void AutoTesterUpdate();     //call every frame from App::Update
 void AutoTesterOnPostDraw(); //call at the end of App::Draw (GL context current)
 
+void AutoTesterTakePicture(const string &fileName); //a png of the next frame, also works without -autotest
+
 #endif // AutoTester_h__

@@ -49,6 +49,9 @@ extern HWND				g_hWnd;
 extern int g_winVideoScreenX;
 extern int g_winVideoScreenY;
 extern bool g_bUseBorderlessFullscreenOnWindows;
+#ifdef WINAPI
+extern bool g_bKeepWindowForFullscreen;
+#endif
 void AddText(const char *tex, const char *filename);
 
 #include "StackWalker/StackUtils.h"
@@ -454,8 +457,28 @@ bool App::DoesCommandLineParmExist(string parm)
 	return false;
 }
 
+//True when the game was started by a test that plays it by itself.  Such a run makes no noise, somebody may be sitting
+//next to the device, and never becomes the player's Continue.  "-silent" is only the first of the two.
+static bool IsTestRun(bool bOrSilent)
+{
+	vector<string> parms = GetBaseApp()->GetCommandLineParms();
+#ifdef PLATFORM_OSX
+	//App::Init adds these later
+	for (int i = 1; i < *_NSGetArgc(); i++) parms.push_back((*_NSGetArgv())[i]);
+#endif
+	for (size_t i = 0; i < parms.size(); i++)
+	{
+		const string parm = ToLowerCaseString(parms[i]);
+		if ((bOrSilent && parm == "-silent") || parm == "-autotest" || parm == "-showmenu" || parm == "-tour") return true;
+	}
+	return false;
+}
+
 bool App::Init()
 {
+#if defined(RTLINUX) || defined(PLATFORM_LINUX) || defined(PLATFORM_OSX)
+	if (IsTestRun(true)) setenv("SDL_AUDIODRIVER", "dummy", 1); //plays into nothing, in real time
+#endif
 
 #ifdef WINAPI
 	InitUnhandledExceptionFilter();
@@ -796,6 +819,15 @@ bool App::Init()
 	
 	g_audioManager.SetDLS("dink/midi/GeneralUser GS 1.471_With Chaos Drums.dls");
 
+#if !defined(RTLINUX) && !defined(PLATFORM_LINUX) && !defined(PLATFORM_OSX)
+	if (IsTestRun(true) && g_audioManager.GetSystem())
+	{
+		FMOD::ChannelGroup *pMaster = NULL;
+		if (g_audioManager.GetSystem()->getMasterChannelGroup(&pMaster) == FMOD_OK && pMaster) pMaster->setMute(true);
+		LogMsg("Test run, sound is muted");
+	}
+#endif
+
 #ifdef RTLINUX
 	if (!getenv("SDL_SOUNDFONTS"))
 	{
@@ -830,10 +862,6 @@ bool App::Init()
 	GetBaseApp()->m_sig_unloadSurfaces.connect(1, boost::bind(&App::OnUnloadSurfaces, this));
 	
 #ifdef WINAPI
-	int videox = GetApp()->GetVarWithDefault("video_x", uint32(640))->GetUINT32();
-	int videoy = GetApp()->GetVarWithDefault("video_y", uint32(480))->GetUINT32();
-	int fullscreen = GetApp()->GetVarWithDefault("fullscreen", uint32(1))->GetUINT32();
-	bool borderlessfullscreen = GetApp()->GetVarWithDefault("fullscreen", uint32(0))->GetUINT32();
 
 	if (DoesCommandLineParmExist("/?")|| DoesCommandLineParmExist("?") || DoesCommandLineParmExist("--help"))
 	{
@@ -852,7 +880,6 @@ bool App::Init()
 
 	if (DoesCommandLineParmExist("-window") || DoesCommandLineParmExist("-windowed") || DoesCommandLineParmExist("-autotest"))
 	{
-		fullscreen = false;
 		GetApp()->GetVar("fullscreen")->Set(uint32(0));
 	}
 	if (DoesCommandLineParmExist("-skip") || DoesCommandLineParmExist("-autotest"))
@@ -866,23 +893,7 @@ bool App::Init()
 		g_script_debug_mode = true;
 	}
 
-	if (fullscreen && g_bUseBorderlessFullscreenOnWindows)
-	{
-		LogMsg("Setting fullscreen...");
-		//GetMessageManager()->SendGUI(MESSAGE_TYPE_GUI_TOGGLE_FULLSCREEN, 0, 0);  //lParam holds a lot of random data about the press, look it up if
-		g_bIsFullScreen = false; //because we're using toggle..
-		OnFullscreenToggleRequest();
-	}
-	else
-	{
-		/*
-		if (videox != 0 && videoy != 0)
-		{
-			//remember old setup
-			SetVideoMode(videox, videoy, false, 0);
-		}
-		*/
-	}
+	//the window was made with the right size and as fullscreen or not already, see OnPreInitVideo
 
 #elif defined(RTLINUX) || defined(PLATFORM_LINUX)
 	// Linux video settings
@@ -1075,6 +1086,51 @@ void App::AddDroidKeyboardKeys()
 	}
 }
 
+//W, A, S and D press the arrow keys, so they do whatever those do: walk, pick a line in a conversation, move
+//around in the inventory.  See WASDKeys.h
+bool App::WASDIsAllowed()
+{
+	//In a browser Ctrl+W closes the tab and a page can't stop that.  Ctrl is attack, so somebody who fights
+	//while walking up would lose the game.
+	if (GetPlatformID() == PLATFORM_ID_HTML5) return false;
+
+	if (GetDinkGameState() != DINK_GAME_STATE_PLAYING) return false;
+	if (g_dglo.m_bFullKeyboardActive) return false; //typing on the on-screen keyboard
+	if (m_wasd.IsShortcutKeyHeld()) return false;
+
+	for (int i = 0; i < WASDKeys::DIR_COUNT; i++)
+	{
+		if (DinkScriptExists("key-" + toString(WASDKeys::GetKeyScriptNumber(i)))) return false;
+	}
+	return true;
+}
+
+void App::OnRawKeyboard(VariantList *pVList)
+{
+	const uint32 key = pVList->Get(0).GetUINT32();
+	const bool bDown = pVList->Get(1).GetUINT32() == 1;
+
+	if (key == VIRTUAL_KEY_ALT || key == VIRTUAL_KEY_COMMAND)
+	{
+		m_wasd.SetShortcutKeyHeld(bDown);
+		return;
+	}
+
+#ifdef WINAPI
+	const bool bSmallLettersToo = false;
+#else
+	const bool bSmallLettersToo = true;
+#endif
+
+	const int dir = WASDKeys::GetDirection(key, bSmallLettersToo);
+	if (dir == WASDKeys::DIR_NONE) return;
+	if (!m_wasd.OnKey(dir, bDown, bDown && WASDIsAllowed())) return;
+
+	const uint32 arrows[WASDKeys::DIR_COUNT] = { VIRTUAL_KEY_DIR_UP, VIRTUAL_KEY_DIR_LEFT, VIRTUAL_KEY_DIR_DOWN, VIRTUAL_KEY_DIR_RIGHT };
+	VariantList v(arrows[dir], uint32(bDown));
+	m_sig_raw_keyboard(&v);
+}
+
 void App::Update()
 {
 	BaseApp::Update();
@@ -1148,6 +1204,7 @@ void App::Update()
 		AddKeyBinding(pComp, "Up", VIRTUAL_KEY_DIR_UP, VIRTUAL_KEY_DIR_UP);
 		AddKeyBinding(pComp, "Down", VIRTUAL_KEY_DIR_DOWN, VIRTUAL_KEY_DIR_DOWN);
 		AddKeyBinding(pComp, "Talk", ' ', VIRTUAL_KEY_GAME_TALK);
+		m_sig_raw_keyboard.connect(1, boost::bind(&App::OnRawKeyboard, this, _1));
 
 		AddKeyBinding(pComp, "GamePadInventory", VIRTUAL_DPAD_SELECT, VIRTUAL_KEY_BACK);
 		AddKeyBinding(pComp, "GamePadInventory2", VIRTUAL_DPAD_BUTTON_UP, VIRTUAL_KEY_GAME_INVENTORY);
@@ -1212,13 +1269,14 @@ void App::Update()
 
 	if (AutoTesterIsActive()) AutoTesterUpdate();
 	MenuTestUpdate();
+	UpdateMenuInsets();
 }
 
 void App::Draw()
 {
 	BaseApp::Draw();
 
-	if (AutoTesterIsActive()) AutoTesterOnPostDraw();
+	AutoTesterOnPostDraw(); //only does something when a picture was asked for
 }
 
 void App::OnScreenSizeChange()
@@ -1247,8 +1305,11 @@ void App::OnScreenSizeChange()
 
 #ifdef WINAPI
 	GetApp()->GetVar("fullscreen")->Set(uint32(g_bIsFullScreen));
-	GetApp()->GetVar("videox")->Set(uint32(GetPrimaryGLX()));
-	GetApp()->GetVar("videoy")->Set(uint32(GetPrimaryGLY()));
+	if (!g_bIsFullScreen) //the size the window goes back to
+	{
+		GetApp()->GetVar("videox")->Set(uint32(GetPrimaryGLX()));
+		GetApp()->GetVar("videoy")->Set(uint32(GetPrimaryGLY()));
+	}
 #ifdef _DEBUG
 	LogMsg("Got OnScreenSizeChange:  Setting to %d, %d", uint32(GetPrimaryGLX()), uint32(GetPrimaryGLY()));
 #endif
@@ -1341,8 +1402,8 @@ void App::SaveSettings()
 void App::SaveAllData()
 {
 
-	//-autotest's throwaway games must never become the player's continue state
-	if (GetDinkGameState() == DINK_GAME_STATE_PLAYING && !AutoTesterIsActive())
+	//a test's throwaway games must never become the player's continue state
+	if (GetDinkGameState() == DINK_GAME_STATE_PLAYING && !AutoTesterIsActive() && !IsTestRun(false))
 	{
 	//	SaveState(GetSavePath()+"state.dat");
 		SaveState(g_dglo.m_savePath+"continue_state.dat", false);
@@ -1366,6 +1427,14 @@ void App::OnEnterBackground()
 	LogMsg("Unloading some graphics");
 	DinkUnloadUnusedGraphicsByUsageTime(0); //unload anything not used in the last second
 */
+
+	//the window may never hear that a key was let go of
+	for (int i = 0; i < WASDKeys::DIR_COUNT; i++)
+	{
+		VariantList v(uint32(WASDKeys::GetKeyScriptNumber(i)), uint32(0));
+		OnRawKeyboard(&v);
+	}
+	m_wasd.Reset();
 
 	BaseApp::OnEnterBackground();
 }
@@ -1432,7 +1501,13 @@ bool App::OnPreInitVideo()
 
 				g_winVideoScreenX = pVarX->GetUINT32();
 				g_winVideoScreenY = pVarY->GetUINT32();
-				
+
+				if (g_winVideoScreenX >= GetSystemMetrics(SM_CXSCREEN) && g_winVideoScreenY >= GetSystemMetrics(SM_CYSCREEN))
+				{
+					//before 2.09 the size of the fullscreen window was saved here too
+					g_winVideoScreenX = 1024;
+					g_winVideoScreenY = 768;
+				}
 			}
 			else
 			{
@@ -1449,7 +1524,9 @@ bool App::OnPreInitVideo()
 				GetApp()->GetVar("fullscreen")->Set(uint32(0));
 			}
 
-			g_bUseBorderlessFullscreenOnWindows = temp.GetVarWithDefault("borderless_fullscreen", uint32(0))->GetUINT32() != 0;
+			//fullscreen never changes the resolution of the monitor, and it stays the same window
+			g_bUseBorderlessFullscreenOnWindows = true;
+			g_bKeepWindowForFullscreen = true;
 
 			if (DoesCommandLineParmExist("-autotest"))
 			{

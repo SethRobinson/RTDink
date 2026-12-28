@@ -31,6 +31,10 @@
 #ifdef PLATFORM_HTML5
 #include <emscripten.h>
 #endif
+#ifdef WINAPI
+extern HWND g_hWnd; //proton's win/app/main.cpp
+extern bool g_bIsFullScreen;
+#endif
 
 //The two test DMODs.  The browser test looks this name up in the live dinknetwork.com list, so it
 //must match the "Title" field of the api response exactly (case-insensitive).  Keep both small.
@@ -58,9 +62,12 @@ enum eAutoTestStep
 	STEP_WAIT_NEWGAME,
 	STEP_SHOT_NEWGAME,
 	STEP_WARP_CHECK,
+	STEP_WASD_CHECK,
+	STEP_FULLSCREEN_CHECK,
 	STEP_QUIT_GAME,
 	STEP_START_DINKC,
 	STEP_WAIT_DINKC,
+	STEP_WASD_DMOD_CHECK,
 	STEP_QUIT_DINKC,
 	STEP_START_PLAYDMOD,
 	STEP_WAIT_PLAYDMOD,
@@ -86,7 +93,13 @@ const char *TEST_DIRFF = "DIR_FF";
 const char *TEST_STATE = "STATE_ROUNDTRIP";
 const char *TEST_WARP = "WARP_ANIMATED";
 const char *TEST_AUDIO = "AUDIO_PLAYBACK";
-const int TOTAL_HEADLINE_TESTS = 14;
+const char *TEST_WASD = "WASD_KEYS";
+const char *TEST_FULLSCREEN = "FULLSCREEN"; //Windows only
+#ifdef WINAPI
+const int TOTAL_HEADLINE_TESTS = 16;
+#else
+const int TOTAL_HEADLINE_TESTS = 15;
+#endif
 
 //the headline tests of the short "-playdmod <dir>" run, besides MAINMENU_SCREENSHOT and CLEANUP
 const char *TEST_DMOD_PLAY = "DMOD_PLAY";
@@ -124,6 +137,7 @@ static string s_savedLastPath;
 //DinkC script test
 static vector<string> s_dinkcLines;   //every "DINKC_TEST: " debug() line the script printed, prefix stripped
 static bool s_bDinkCRecorded = false;
+static string s_wasdProblem = "never tried in the new game"; //empty when WASD worked there
 
 //For the install tests (script/InstallTest*): "-keepdmod" leaves the DMOD installed from a URL in place, so there is
 //something to find after a restart and an uninstall.  "-playdmod <dir>" is a short run that only plays and saves that
@@ -961,6 +975,35 @@ static bool CheckDirFF(string &detail)
 	return true;
 }
 
+//A file that ends too early must be turned down before anything of it is loaded: the game used to load the first
+//part, go on without the rest and crash.
+static bool CutOffStatesAreRefused(const string &fileName, const string &cutFileName, string &detail)
+{
+	vector<char> data;
+	if (FILE *fp = fopen(fileName.c_str(), "rb"))
+	{
+		data.resize(GetFileSizeBytes(fileName));
+		if (data.empty() || fread(&data[0], data.size(), 1, fp) != 1) data.clear();
+		fclose(fp);
+	}
+	if (data.empty()) { detail = "couldn't read the state file back"; return false; }
+
+	const size_t sizes[] = { 3, 20, data.size()/10, data.size()/2, data.size() - 3000, data.size() - 4, data.size() - 1 };
+	for (size_t i = 0; i < sizeof(sizes)/sizeof(sizes[0]); i++)
+	{
+		FILE *fp = fopen(cutFileName.c_str(), "wb");
+		if (!fp) { detail = "couldn't write the cut off state"; return false; }
+		fwrite(&data[0], sizes[i], 1, fp);
+		fclose(fp);
+		if (LoadState(cutFileName, true))
+		{
+			detail = "a state file cut off after " + toString((int)sizes[i]) + " of " + toString((int)data.size()) + " bytes wasn't refused";
+			return false;
+		}
+	}
+	return true;
+}
+
 //A state file (what quick save, auto save and "Continue" use) can come with a DMOD, so loading one checks and
 //tidies what it read.  This is the guard against that changing a game that was fine: the tidying must leave the
 //running game exactly as it is, and the game must load a state it just wrote with the player's data (variables,
@@ -971,6 +1014,7 @@ static bool CheckStateRoundTrip(string &detail)
 {
 	const string fileName = s_outDir + "autotest_state.dat";
 	const string badFileName = s_outDir + "autotest_state_bad.dat";
+	const string cutFileName = s_outDir + "autotest_state_cut.dat";
 	RemoveFile(fileName, false);
 	RemoveFile(badFileName, false);
 
@@ -987,6 +1031,7 @@ static bool CheckStateRoundTrip(string &detail)
 	else if (!LoadState(fileName, false)) detail = "the game turned down its own state file";
 	else if (memcmp(&playerBefore[0], &g_dglos.g_playerInfo, playerBefore.size()) != 0) detail = "the player's data changed in a save and load";
 	else if (!SaveState(fileName, false)) detail = "couldn't save the state again after loading it";
+	else if (!CutOffStatesAreRefused(fileName, cutFileName, detail)) {} //detail says why
 	else if (!SaveStateWithBadValues(badFileName)) detail = "couldn't write the state with bad values";
 	else if (CountBytesSanitizeLoadedStateChanges() != 0) detail = "writing the state with bad values changed the running game";
 	else
@@ -1007,7 +1052,46 @@ static bool CheckStateRoundTrip(string &detail)
 
 	RemoveFile(fileName, false);
 	RemoveFile(badFileName, false);
+	RemoveFile(cutFileName, false);
 	return bOK;
+}
+
+//a menu shows its tip the first time it's opened (a fresh install), a player clicks it away
+static void DismissQuickTip()
+{
+	Entity *pTip = GetEntityRoot()->GetEntityByName("QuickTipMenu");
+	Entity *pButton = pTip ? pTip->GetEntityByName("continue") : NULL;
+	if (!pButton) return;
+	VariantList vList(CL_Vec2f(0, 0), pButton);
+	pButton->GetFunction("OnButtonSelected")->sig_function(&vList);
+	pTip->SetName("QuickTipMenuDelete");
+}
+
+//WASD_KEYS: a key press, through the signal every platform's keyboard ends up in.  Returns if it pressed that direction, and lets go of it again.
+static bool RawKeyMovesDink(uint32 key, int input)
+{
+	g_dglo.m_dirInput[input] = false;
+	g_dglo.m_dirInputFinished[input] = false;
+	VariantList down(key, uint32(1)), up(key, uint32(0));
+	GetBaseApp()->m_sig_raw_keyboard(&down);
+	const bool bPressed = g_dglo.m_dirInput[input];
+	GetBaseApp()->m_sig_raw_keyboard(&up);
+	if (bPressed && g_dglo.m_dirInput[input] && !g_dglo.m_dirInputFinished[input]) return false; //stuck
+	return bPressed;
+}
+
+//empty if the arrow keys work and WASD does (or doesn't, as it should)
+static string CheckWASDKeys(bool bShouldWork)
+{
+	const uint32 arrows[4] = { VIRTUAL_KEY_DIR_UP, VIRTUAL_KEY_DIR_LEFT, VIRTUAL_KEY_DIR_DOWN, VIRTUAL_KEY_DIR_RIGHT };
+	const int inputs[4] = { DINK_INPUT_UP, DINK_INPUT_LEFT, DINK_INPUT_DOWN, DINK_INPUT_RIGHT };
+	const char *letters = "WASD";
+	for (int i = 0; i < 4; i++)
+	{
+		if (!RawKeyMovesDink(arrows[i], inputs[i])) return "arrow key " + toString(i) + " did nothing (" + (GetBaseApp()->GetGameTickPause() ? "clock stopped, " : "") + "game mode " + toString((int)GetDinkGameMode()) + ", " + toString((int)GetDinkSubGameMode()) + (GetEntityRoot()->GetEntityByName("Controls") ? ")" : ", no controls)");
+		if (RawKeyMovesDink(letters[i], inputs[i]) != bShouldWork) return string(1, letters[i]) + (bShouldWork ? " did nothing" : " moved Dink");
+	}
+	return "";
 }
 
 //writes the throwaway DMOD (dmod.diz + story/start.c) the DinkC test plays
@@ -1026,7 +1110,10 @@ static bool WriteDinkCTestDMOD(string &errorOut)
 	StringReplace(AUTOTEST_DINKC_VERSION_TOKEN, clientVersion, script);
 
 	if (!WriteTextFile(dmodDir + "/dmod.diz", AUTOTEST_DINKC_DIZ)
-		|| !WriteTextFile(dmodDir + "/story/start.c", script.c_str()))
+		|| !WriteTextFile(dmodDir + "/story/start.c", script.c_str())
+		|| !WriteTextFile(dmodDir + "/story/endless1.c", AUTOTEST_DINKC_ENDLESS1_C)
+		|| !WriteTextFile(dmodDir + "/story/endless2.c", AUTOTEST_DINKC_ENDLESS2_C)
+		|| !WriteTextFile(dmodDir + "/story/key-83.c", "void main( void )\r\n{\r\n  debug(\"DINKC_TEST: key S\");\r\n  kill_this_task();\r\n}\r\n")) //for WASD_KEYS
 	{
 		errorOut = "couldn't write the test DMOD to " + dmodDir;
 		return false;
@@ -1147,7 +1234,7 @@ void AutoTesterInit()
 	RemoveFile(s_outDir + "autotest_dmod.png", false);
 	RemoveFile(GetResultsFileName(), false);
 
-	AppendToResults("AUTOTEST_VERSION: 10"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS, 9 AUDIO_PLAYBACK, 10 -keepdmod and -playdmod
+	AppendToResults("AUTOTEST_VERSION: 13"); //2 added DINKC_SCRIPTS, 3 BMP32_DECODE, 4 renamed it BMP_DECODE (more formats), 5 PACKED_DECODE, 6 IMAGE_FILES, SCRIPT_TEXT, DIR_FF, 7 WARP_ANIMATED, 8 client_version in DINKC_SCRIPTS, 9 AUDIO_PLAYBACK, 10 -keepdmod and -playdmod, 11 WASD_KEYS, 12 sprite_numbers, short_anim and endless_scripts in DINKC_SCRIPTS, 13 FULLSCREEN
 	string platform = PlatformIDAsString(GetEmulatedPlatformID());
 	if (platform.empty()) platform = "id " + toString((int)GetEmulatedPlatformID()); //proton has no name for html5 etc
 	AppendToResults("PLATFORM: " + platform);
@@ -1242,6 +1329,11 @@ void AutoTesterInit()
 
 	LogMsg("AUTOTEST: starting, output dir is %s", s_outDir.c_str());
 	SetStep(STEP_WAIT_MAINMENU);
+}
+
+void AutoTesterTakePicture(const string &fileName)
+{
+	s_pendingScreenshotFile = fileName;
 }
 
 void AutoTesterOnPostDraw()
@@ -1467,6 +1559,8 @@ void AutoTesterUpdate()
 	if (!s_bActive || s_step == STEP_INACTIVE || s_step == STEP_DONE) return;
 
 	//global watchdog: whatever happens, a run may never hang forever
+	DismissQuickTip();
+
 	if (s_step < STEP_CLEANUP && TestTick() > s_testStartMS + TIMEOUT_WATCHDOG_MS)
 	{
 		AppendToResults("WATCHDOG: total time limit hit, jumping to cleanup");
@@ -1818,16 +1912,77 @@ void AutoTesterUpdate()
 		if (AutoTestWarpFinished(AUTOTEST_WARP_X, AUTOTEST_WARP_Y))
 		{
 			RecordTestResult(TEST_WARP, true, "warped after " + toString(TestTick() - s_stepStartMS) + " ms");
-			SetStep(STEP_QUIT_GAME);
+			SetStep(STEP_WASD_CHECK);
 			break;
 		}
 		if (StepTimedOut(10000))
 		{
 			RecordTestResult(TEST_WARP, false, "the warp never finished (the screen kept fading)");
 			AutoTestStopWarpAnimation(s_warpBlock); //lets it finish, so the game quits normally
-			SetStep(STEP_QUIT_GAME);
+			SetStep(STEP_WASD_CHECK);
 		}
 		break;
+
+	case STEP_WASD_CHECK:
+
+		//the controls are made again after the warp, so give them some time
+		s_wasdProblem = CheckWASDKeys(GetPlatformID() != PLATFORM_ID_HTML5); //off on the web, see App::WASDIsAllowed
+		if (s_wasdProblem.empty() || StepTimedOut(8000)) SetStep(STEP_FULLSCREEN_CHECK);
+		break;
+
+	case STEP_FULLSCREEN_CHECK:
+	{
+#ifdef WINAPI
+		//into fullscreen and back three times.  It must stay the same window, cover the monitor, come back to the same
+		//place, and the game must go on
+		const int C_SWITCHES = 6;
+		static HWND s_hWnd;
+		static RECT s_before;
+		static int s_switches;
+		static unsigned int s_gameTick, s_switchedAt;
+		static string s_problem;
+		if (!s_bStepEntryDone)
+		{
+			s_bStepEntryDone = true;
+			s_hWnd = g_hWnd;
+			GetWindowRect(g_hWnd, &s_before);
+			s_switches = 0;
+			s_switchedAt = 0;
+			s_problem = "";
+		}
+		if (s_switchedAt != 0)
+		{
+			if (TestTick() < s_switchedAt + 700) break;
+
+			RECT now;
+			GetWindowRect(g_hWnd, &now);
+			const bool bShouldBeFull = (s_switches & 1) != 0;
+			MONITORINFO mon;
+			mon.cbSize = sizeof(mon);
+			GetMonitorInfo(MonitorFromWindow(g_hWnd, MONITOR_DEFAULTTONEAREST), &mon);
+			string problem;
+			if (g_hWnd != s_hWnd) problem = "the window was made again";
+			else if (g_bIsFullScreen != bShouldBeFull) problem = "it didn't switch";
+			else if (bShouldBeFull && (now.left != mon.rcMonitor.left || now.top != mon.rcMonitor.top || now.right != mon.rcMonitor.right || now.bottom < mon.rcMonitor.bottom)) problem = "the window doesn't cover the monitor";
+			else if (!bShouldBeFull && !EqualRect(&now, &s_before)) problem = "the window didn't go back to its place";
+			else if (GetApp()->GetGameTick() < s_gameTick + 200) problem = "the game stands still";
+			if (!problem.empty() && s_problem.empty()) s_problem = "switch " + toString(s_switches) + ": " + problem;
+		}
+		if (s_switches == C_SWITCHES || !s_problem.empty())
+		{
+			RecordTestResult(TEST_FULLSCREEN, s_problem.empty(), s_problem.empty() ? "switched " + toString(s_switches) + " times" : s_problem);
+			SetStep(STEP_QUIT_GAME);
+			break;
+		}
+		s_switches++;
+		s_gameTick = GetApp()->GetGameTick();
+		s_switchedAt = TestTick();
+		GetMessageManager()->SendGUI(MESSAGE_TYPE_GUI_TOGGLE_FULLSCREEN, 0.0f, 0.0f); //what Alt-Enter does
+#else
+		SetStep(STEP_QUIT_GAME);
+#endif
+		break;
+	}
 
 	case STEP_QUIT_GAME:
 
@@ -1932,6 +2087,32 @@ void AutoTesterUpdate()
 		break;
 	}
 
+	case STEP_WASD_DMOD_CHECK:
+	{
+		//this DMOD has a script for the S key: S must run it and none of the four may walk
+		string problem = CheckWASDKeys(false);
+		if (problem.empty())
+		{
+			if (!s_bStepEntryDone && DinkCanRunScriptNow())
+			{
+				s_bStepEntryDone = true;
+				GetMessageManager()->SendGUI(MESSAGE_TYPE_GUI_CHAR, (float)'S', 1.0f);
+			}
+			problem = s_bStepEntryDone ? "the DMOD's own S key script didn't run" : "the game never got ready for key scripts (game mode " + toString((int)GetDinkGameMode()) + ")";
+			for (unsigned int i = 0; i < s_dinkcLines.size(); i++)
+			{
+				if (s_dinkcLines[i] == "key S") problem = "";
+			}
+		}
+		if (!problem.empty() && !StepTimedOut(8000)) break;
+
+		if (!problem.empty()) problem = "in a DMOD that uses S: " + problem;
+		if (!s_wasdProblem.empty()) problem = "in a new game: " + s_wasdProblem + (problem.empty() ? "" : ", " + problem);
+		RecordTestResult(TEST_WASD, problem.empty(), problem.empty() ? "walks in a normal game, left alone in a DMOD that uses S" : problem);
+		SetStep(STEP_QUIT_DINKC);
+		break;
+	}
+
 	case STEP_START_DINKC:
 	{
 		//write the test DMOD and play it the way the DMOD menu does
@@ -1972,7 +2153,7 @@ void AutoTesterUpdate()
 		if (bDone)
 		{
 			FinishDinkCTest("");
-			SetStep(STEP_QUIT_DINKC);
+			SetStep(STEP_WASD_DMOD_CHECK);
 			break;
 		}
 		if (StepTimedOut(TIMEOUT_DEFAULT_MS))

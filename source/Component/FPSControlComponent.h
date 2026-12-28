@@ -13,8 +13,9 @@
 #include "Entity/Component.h"
 #include "Entity/Entity.h"
 #include "../dink/dink.h"
+#include "../TouchStick.h"
 
-#define C_FLING_JOYSTICK_Y (520+50)
+//The on-screen joypad (see TouchStick.h for how it feels), and moving with the keyboard or a gamepad
 class FPSControlComponent: public EntityComponent
 {
 public:
@@ -26,38 +27,29 @@ public:
 
 private:
 
-	void OnRender(VariantList *pVList);
 	void OnUpdate(VariantList *pVList);
-	void OnStripUpdate(VariantList *pVList);
-	void OnOverStart(VariantList *pVList);
-	void OnOverEnd(VariantList *pVList);
-	void ClearKeyInput();
-	void ProcessLastJoystickReading();
-	void ProcessArrowInput(CL_Vec2f vDir);
+	void OnInput(VariantList *pVList);
 	void OnKillingControls(VariantList *pVList);
 	void OnArcadeInput(VariantList *pVList);
-	CL_Vec2f *m_pPos2d;
 
-	/*
-	CL_Vec2f *m_pSize2d;
-	float *m_pScale;
-	uint32 *m_pColor;
-	uint32 *m_pColorMod;
-	float *m_pAlpha;
-	uint32 *m_pAlignment;
-	float *m_pRotation; //in degrees
-	*/
-	Entity *m_pArrowEnt;
-	Entity *m_pCenterBall; //will be a child of the arrowEnt
+	void SetupPosition();
+	bool IsShowingStatusBar();
+	bool IsInPadArea(CL_Vec2f vPos);
+	void TakeFinger(int finger);
+	void LetGo();
+	void SendDirection();
+	void ClearKeyInput();
+	void UpdatePicture();
 
-	CL_Vec2f m_lastTouchDir;
-	
-	unsigned int m_timeOfLastTouch;
-	bool m_bTouchingArrows;
-	CL_Vec2f m_vArrowImageSizeOver2;
-	float m_arrowMinTransparency;
-	float m_arrowMaxTransparency;
+	TouchStick m_stick;
+	int m_finger; //the touch that steers, or -1
+	float m_scale;
+	CL_Vec2f m_vDrawPos;
+	float m_restTransparency;
+	float m_touchTransparency;
 
+	Entity *m_pArrowEnt; //NULL if there is no touch screen
+	Entity *m_pKnobEnt;
 };
 
 void SendKey(eDinkInput key, bool bIsDown);

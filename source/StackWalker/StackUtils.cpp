@@ -66,6 +66,8 @@ static BOOL PreventSetUnhandledExceptionFilter()
 #endif
 
 static BOOL s_bUnhandledExeptionFilterSet = FALSE;
+extern bool g_bNoActivateWindow; //set by -nofocus, in proton's main.cpp
+
 static LONG __stdcall CrashHandlerExceptionFilter(EXCEPTION_POINTERS* pExPtrs)
 {
 #ifdef _M_IX86
@@ -101,6 +103,9 @@ static LONG __stdcall CrashHandlerExceptionFilter(EXCEPTION_POINTERS* pExPtrs)
 	{
 		GetApp()->FlushLog();
 	}
+
+	//-nofocus means a script started this, there may be nobody to click a box away
+	if (g_bNoActivateWindow) TerminateProcess(GetCurrentProcess(), 3);
 
 	FatalAppExit(-1, lString);
 	return EXCEPTION_CONTINUE_SEARCH;

@@ -12,5 +12,6 @@ void GameOnSelect(VariantList *pVList);
 CL_Vec2f FlipXIfNeeded(CL_Vec2f vPos);
 float FlipXIfNeeded(float x);
 bool IsInFlingMode();
+void ViewPromptCreate(); //asks if the player wants the other view
 
 #endif // Game_h__

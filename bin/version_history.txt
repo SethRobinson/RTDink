@@ -443,20 +443,25 @@ All platforms:
 * BUGFIX: Warps on looping (brain 6) sprites work now, before the screen would fade out and Dink stayed frozen, like the warp machine in Quest for Dorinthia (thanks Seseler, https://www.dinknetwork.com/forum.cgi?MID=188855#210675 )
 * BUGFIX: DinkC goto without a ; could jump to the wrong place if another label or line started with the same letters
 * BUGFIX: DinkC sound commands with an invalid sound or bank number are ignored instead of crashing
+* BUGFIX: DinkC global functions (make_global_function) no longer stop working after being called a few hundred times
 * BUGFIX: A % in the text of the debug and LogMsg DinkC commands can't crash the game anymore
 * BUGFIX: 32 bit .bmp files work now, including ones saved by MS Paint (drone1400).  Some 16 bit and "top-down" .bmp types that didn't work do now too
 * BUGFIX: With "Smoothing" off at an exact 4:3 window size, graphics are no longer stretched by a pixel, and the 1 pixel black line while the screen scrolls is gone at all sizes (drone1400)
 * BUGFIX: Some DMODs that refused to install with "Error -6 unpacking" now install (Dink Christmas for example)
-* BUGFIX: get_client_version is rounded correctly now (2.09 returns 209, it would have been 208)
 * The menus are no longer stretched on widescreen monitors, phones and other screens that aren't 4:3, they use the extra space instead
+* The W, A, S and D keys work like the arrow keys, for walking and in menus (not on the web, and not in DMODs that use one of those keys for something else)
+* Touch screens: New on-screen joypad.  It's bigger on phones, moves to wherever you put your thumb and follows it
+* BUGFIX: Touch screens: Buttons are no longer hidden behind the camera notch or cut off by round screen corners, like the up arrow when choosing what to say
+* Touch screens: Touching the top of the game asks before switching to the zoomed in view and back
 * Damaged or strange DMOD, image, save and script files are handled better
+* DMOD scripts with mistakes in them (impossible numbers, missing pictures, scripts that run themselves forever) shouldn't crash the game anymore
 * If a DMOD can't be completely removed (a file is in use, etc) you're told about it now
 * Lots of behind the scenes work: many warnings cleaned up, and the game can test itself with the -autotest command line option
 
 Windows:
 
+* Fullscreen is always a borderless window now, it never changes the resolution of your monitor (the "Windowed borderless fullscreen mode" option is gone).  Going back to a window puts it exactly where it was, and the game remembers its size
 * New shader based renderer, it should look exactly the same.  If you have graphics problems, start the game with -fixedpipeline to use the old one and let me know
-* Mouse wheel scrolls lists in the direction you'd expect
 * Updated the networking (libcurl) and zlib libraries, a few .dlls that aren't needed anymore are removed by the installer
 
 Mac:
@@ -464,7 +469,6 @@ Mac:
 * The Mac version is back!  Runs natively on both Apple Silicon and Intel, needs macOS 12 or newer
 * Signed and notarized by Apple, so no security warnings
 * Xbox, PlayStation, etc controllers work through Apple's own controller support
-* Fullscreen no longer cuts off part of the game, and the game doesn't run at double speed on newer macOS versions
 
 Linux:
 
@@ -472,6 +476,8 @@ Linux:
 
 Web:
 
+* New shader based renderer here too, it should look exactly the same
+* BUGFIX: The mouse wheel no longer scrolls lists backwards
 * BUGFIX: No longer freezes after about 35 minutes of playing (thanks Cernodile)
 * BUGFIX: Fixed a crash in DMODs with deeply nested scripts, like the quest log in Questlog Edition
 * BUGFIX: Importing and exporting save files works again
@@ -483,4 +489,6 @@ iOS:
 Android:
 
 * Updated for Android 16
+* The game flips when you turn the phone around the other way
+* Shows the loading picture when it starts instead of just the icon
 * BUGFIX: The navigation bar no longer stays on screen after switching to another app and back
