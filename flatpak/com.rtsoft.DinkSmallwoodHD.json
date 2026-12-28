@@ -1,7 +1,7 @@
 {
   "app-id": "com.rtsoft.DinkSmallwoodHD",
   "runtime": "org.freedesktop.Platform",
-  "runtime-version": "24.08",
+  "runtime-version": "26.08",
   "sdk": "org.freedesktop.Sdk",
   "command": "dink-smallwood-hd",
   "finish-args": [
@@ -9,7 +9,7 @@
     "--socket=fallback-x11",
     "--socket=wayland",
     "--socket=pulseaudio",
-    "--device=dri",
+    "--device=all",
     "--share=network",
     "--filesystem=xdg-run/pipewire-0:ro"
   ],
@@ -17,6 +17,11 @@
     {
       "name": "fluidsynth",
       "buildsystem": "cmake-ninja",
+      "build-options": {
+        "env": {
+          "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
+        }
+      },
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DLIB_SUFFIX=",

@@ -48,7 +48,7 @@ ssh %GLADOS_HOST% "rm -rf ~/%REMOTE_DATA_DIR%/autotest"
 
 echo Running autotest on glados (a game window opens on its display, ~1-2 minutes)...
 REM timeout 720 is a belt-and-braces hang guard on top of the game's own watchdog
-ssh %GLADOS_HOST% "export DISPLAY=${DISPLAY:-:0}; export XDG_RUNTIME_DIR=/run/user/$(id -u); timeout 1800 flatpak run %ARCH_PARM% %FLATPAK_ID% -autotest"
+ssh %GLADOS_HOST% "export DISPLAY=${DISPLAY:-:0}; export XDG_RUNTIME_DIR=/run/user/$(id -u); test -S $XDG_RUNTIME_DIR/wayland-0 && export WAYLAND_DISPLAY=wayland-0; timeout 1800 flatpak run %ARCH_PARM% %FLATPAK_ID% -autotest"
 
 ssh %GLADOS_HOST% "test -f ~/%REMOTE_DATA_DIR%/autotest/autotest_results.txt"
 if not errorlevel 1 goto :results_ok

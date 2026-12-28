@@ -21,10 +21,10 @@ An enhanced, portable version of **Dink Smallwood**, the classic 1997 action RPG
 
 The Windows installer is code signed by **Seth A. Robinson** and the macOS app is Developer ID signed by **Robinson Technologies Corporation** and notarized by Apple, so neither should trigger security warnings.
 
-Linux install (any distro with [Flatpak](https://flatpak.org/setup/); on ARM devices replace `x86_64` with `aarch64`):
+Linux install (any distro with [Flatpak](https://flatpak.org/setup/); on ARM devices replace `x86_64` with `aarch64`). The same command updates an older version, your saves and DMODs stay:
 
 ```bash
-wget https://www.rtsoft.com/dink/DinkSmallwoodHD-x86_64.flatpak && flatpak install --user -y DinkSmallwoodHD-x86_64.flatpak && flatpak run com.rtsoft.DinkSmallwoodHD
+wget -O DinkSmallwoodHD-x86_64.flatpak https://www.rtsoft.com/dink/DinkSmallwoodHD-x86_64.flatpak && flatpak install --user -y DinkSmallwoodHD-x86_64.flatpak && flatpak run com.rtsoft.DinkSmallwoodHD
 ```
 
 ## Building from source

@@ -6,6 +6,11 @@ set GLADOS_HOST=glados@glados
 set GLADOS_REPO=/home/glados/RTDink
 set FLATPAK_ID=com.rtsoft.DinkSmallwoodHD
 set SCRIPT_DIR=%~dp0
+REM The bundle carries the address of Flathub, so it installs for a player who has no "--user" Flathub set up
+set FLATHUB=https://dl.flathub.org/repo/flathub.flatpakrepo
+set RUNTIME=
+for /f tokens^=4^ delims^=^" %%V in ('findstr /C:"runtime-version" "%~dp0..\flatpak\%FLATPAK_ID%.json"') do set RUNTIME=%%V
+if not defined RUNTIME echo ERROR: No runtime-version in flatpak\%FLATPAK_ID%.json & goto :fail
 
 REM -- Parse args: optional arch (default: build all) plus optional "local" flag --
 REM    "local" builds the current working tree (uncommitted changes included)
@@ -55,15 +60,15 @@ if errorlevel 1 echo ERROR: Failed to clone repo on glados. & goto :fail
 ssh %GLADOS_HOST% "command -v flatpak-builder" >NUL 2>&1
 if not errorlevel 1 goto :builder_ok
 echo [setup] Installing flatpak-builder on glados...
-ssh -t %GLADOS_HOST% "sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder && flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08"
+ssh -t %GLADOS_HOST% "sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder && flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak install --user -y flathub org.freedesktop.Platform//%RUNTIME% org.freedesktop.Sdk//%RUNTIME%"
 if errorlevel 1 echo ERROR: Failed to install flatpak tools on glados. & goto :fail
 :builder_ok
 
 REM Having flatpak-builder does not mean the runtimes are there; check separately
-ssh %GLADOS_HOST% "flatpak info org.freedesktop.Sdk//24.08 >/dev/null 2>&1 && flatpak info org.freedesktop.Platform//24.08 >/dev/null 2>&1" >NUL 2>&1
+ssh %GLADOS_HOST% "flatpak info org.freedesktop.Sdk//%RUNTIME% >/dev/null 2>&1 && flatpak info org.freedesktop.Platform//%RUNTIME% >/dev/null 2>&1" >NUL 2>&1
 if not errorlevel 1 goto :runtimes_ok
-echo [setup] Installing freedesktop 24.08 Platform and Sdk on glados...
-ssh %GLADOS_HOST% "flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08"
+echo [setup] Installing freedesktop %RUNTIME% Platform and Sdk on glados...
+ssh %GLADOS_HOST% "flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak install --user -y flathub org.freedesktop.Platform//%RUNTIME% org.freedesktop.Sdk//%RUNTIME%"
 if errorlevel 1 echo ERROR: Failed to install freedesktop runtimes on glados. & goto :fail
 :runtimes_ok
 
@@ -75,10 +80,10 @@ echo Installing qemu-user-static and binfmt-support on glados...
 ssh -t %GLADOS_HOST% "sudo apt-get update && sudo apt-get install -y qemu-user-static binfmt-support && sudo systemctl restart systemd-binfmt"
 if errorlevel 1 echo ERROR: Failed to install QEMU on glados. & goto :fail
 :qemu_installed
-ssh %GLADOS_HOST% "flatpak --user info org.freedesktop.Platform/aarch64/24.08" >NUL 2>&1
+ssh %GLADOS_HOST% "flatpak --user info org.freedesktop.Platform/aarch64/%RUNTIME%" >NUL 2>&1
 if not errorlevel 1 goto :arm_runtime_ok
 echo Installing aarch64 freedesktop runtime and SDK...
-ssh %GLADOS_HOST% "flatpak install --user -y flathub org.freedesktop.Platform/aarch64/24.08 org.freedesktop.Sdk/aarch64/24.08"
+ssh %GLADOS_HOST% "flatpak install --user -y flathub org.freedesktop.Platform/aarch64/%RUNTIME% org.freedesktop.Sdk/aarch64/%RUNTIME%"
 if errorlevel 1 echo ERROR: Failed to install aarch64 runtimes. & goto :fail
 :arm_runtime_ok
 echo Refreshing Flatpak remotes on glados...
@@ -149,11 +154,11 @@ if errorlevel 1 echo ERROR: Flatpak build failed for x86_64. & goto :fail
 echo Build OK.
 echo.
 echo [x86_64 2/4] Running smoke test...
-ssh %GLADOS_HOST% "timeout 5 flatpak run %FLATPAK_ID% 2>&1; echo SMOKE_TEST_DONE"
+ssh %GLADOS_HOST% "export DISPLAY=:0; test -S /run/user/$(id -u)/wayland-0 && export WAYLAND_DISPLAY=wayland-0; timeout 5 flatpak run %FLATPAK_ID% -silent 2>&1; echo SMOKE_TEST_DONE"
 echo Smoke test done.
 echo.
 echo [x86_64 3/4] Exporting .flatpak bundle...
-ssh %GLADOS_HOST% "flatpak build-bundle ~/.local/share/flatpak/repo %GLADOS_REPO%/DinkSmallwoodHD-x86_64.flatpak %FLATPAK_ID% 2>&1"
+ssh %GLADOS_HOST% "flatpak build-bundle --runtime-repo=%FLATHUB% ~/.local/share/flatpak/repo %GLADOS_REPO%/DinkSmallwoodHD-x86_64.flatpak %FLATPAK_ID% 2>&1"
 if errorlevel 1 echo ERROR: Failed to export x86_64 bundle. & goto :fail
 echo Bundle exported.
 echo.
@@ -178,7 +183,7 @@ echo.
 echo [aarch64 2/4] Skipping smoke test for cross-compiled build.
 echo.
 echo [aarch64 3/4] Exporting .flatpak bundle...
-ssh %GLADOS_HOST% "flatpak build-bundle --arch=aarch64 ~/.local/share/flatpak/repo %GLADOS_REPO%/DinkSmallwoodHD-aarch64.flatpak %FLATPAK_ID% 2>&1"
+ssh %GLADOS_HOST% "flatpak build-bundle --runtime-repo=%FLATHUB% --arch=aarch64 ~/.local/share/flatpak/repo %GLADOS_REPO%/DinkSmallwoodHD-aarch64.flatpak %FLATPAK_ID% 2>&1"
 if errorlevel 1 echo ERROR: Failed to export aarch64 bundle. & goto :fail
 echo Bundle exported.
 echo.

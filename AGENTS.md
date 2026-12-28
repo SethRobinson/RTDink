@@ -70,8 +70,13 @@ one that must leave nothing. All exit 0/1, honor `NO_PAUSE=1` and write
   `nonotarize` tests `script\builds\installtest\DinkSmallwoodHD-test.dmg`,
   where `BuildMac.bat nonotarize` leaves its DMG.
 - `TestInstallLinux.bat [x86_64|aarch64]`: on glados, `HOME` is
-  `~/rtdink_installtest/home`, so the installed flatpak isn't touched
-  (aarch64 takes about 4 minutes in qemu).
+  `~/rtdink_installtest/home-<arch>`, so the installed flatpak isn't touched
+  (6 minutes, aarch64 9 in qemu; building the aarch64 bundle took 55). Each
+  run starts with a new empty home and never adds Flathub to it, like a player
+  who has only the system-wide one, and uses the README's install command. It
+  also checks that the runtime is still supported and that the game may use
+  gamepads (the permission only, no pad is pressed), and at the end installs
+  the version that is live on rtsoft.com and updates it: saves must survive.
 - `TestInstallAndroid.bat`: the release APK (`gradlew assembleRelease`).
   Refuses a real device that has Dink HD on it, since it would delete its
   saves. On an emulator it removes an existing copy without asking.
@@ -654,7 +659,7 @@ have wanted.
   `gzlib.c gzread.c gzwrite.c gzclose.c` where `gzio.c` was and passes
   `-DZ_HAVE_UNISTD_H`, so it needs a proton checkout that has zlib 1.4.
 - The other platforms link the system's zlib, nothing to upgrade there: the
-  flatpak runtime (freedesktop 24.08) has 1.3.1, the macOS and iOS 27.2 SDKs
+  flatpak runtime (freedesktop 26.08) has zlib-ng (1.3.1), the macOS and iOS 27.2 SDKs
   1.2.12, Android the device's own (the NDK r27 headers say 1.3.0.1).
 - `..\shared\util\unzip` (MiniZip 1.01h) only reads the game's own packaged
   data (Android APK assets), never a downloaded DMOD. It was left as it is,
@@ -730,8 +735,29 @@ have wanted.
   The CMake install rule also excludes `save*.dat`/`quicksave`/`autosave*`/
   `continue_state` from the flatpak itself, so saves have three layers keeping
   them out.
-- The script checks for the freedesktop 24.08 Platform+Sdk on glados and installs
-  them `--user` if missing.
+- The script checks for the freedesktop Platform+Sdk on glados and installs
+  them `--user` if missing. The version comes from the manifest
+  (`runtime-version`), 26.08 since December 28, 2026: 24.08 went out of
+  support and players saw a warning when installing. A runtime lives about two
+  years, `flatpak remote-info --user flathub org.freedesktop.Platform//26.08`
+  shows an "End-of-life" line when it's time for the next one.
+- Its SDL2 is sdl2-compat on top of SDL3. SDL3 only uses Wayland if
+  `WAYLAND_DISPLAY` is set, or the session type is, so a game started over ssh
+  says "No available video device": set `WAYLAND_DISPLAY=wayland-0`, the test
+  scripts do. Its CMake 4 refuses FluidSynth 2.3.4's helper project without
+  `CMAKE_POLICY_VERSION_MINIMUM` in the environment (in the manifest).
+- `--device=all` in the manifest is for gamepads. With `--device=dri` the game
+  saw none, that was so in 2.08. `--device=input` is narrower but Flatpak
+  before 1.15.6 doesn't know it (Ubuntu 24.04 has 1.14).
+- The bundle is made with `--runtime-repo` (Flathub's address). Without it,
+  the README's `flatpak install --user` fails for a player who has only a
+  system-wide Flathub, which is what flatpak.org's setup page gives them.
+- Linux players get the game two ways: these bundles on rtsoft.com (they never
+  update by themselves), and `linux_setup.sh`, which builds GitHub's master, so
+  a push to master is a release for them. It isn't on Flathub. On December 28,
+  2026 the script built fine in containers of Ubuntu 24.04, Debian 13, Fedora
+  and Arch, and the Ubuntu one passed `-autotest` (podman on glados, `xvfb-run`
+  and `SDL_AUDIODRIVER=dummy`).
 - The manifest builds proton from GitHub at a pinned commit, NOT the local
   checkout. In December 2026 the pin (`16b16b1`) was 176 commits old and
   every build failed on `util/SafeDelete.h` (the October DMODCleanup change
@@ -835,8 +861,8 @@ December 27, 2026, not released yet):
 
 - `source/App.cpp`: `m_version` and `m_versionString` (the installer reads
   both). The autotest's `client_version` check fails if they disagree.
-- `Info.plist`: `CFBundleShortVersionString` (iOS; the export picks the build
-  number).
+- `Info.plist`: `CFBundleShortVersionString` (iOS; the export raises the
+  build number if it has to).
 - `OSX/Info.plist`: `CFBundleShortVersionString`, and `CFBundleVersion` + 1.
 - `AndroidGradle/app/build.gradle`: `versionName`, and `versionCode` + 1.
 - `flatpak/com.rtsoft.DinkSmallwoodHD.metainfo.xml`: a new `<release>` with
@@ -895,9 +921,10 @@ The store builds go out by hand (nothing here uploads them):
    It archives the `AdHoc` configuration (the project's release config),
    exports an App Store Connect IPA to `~/rtdink_ios_release/export/` and
    checks its signature and privacy manifest; upload it with Transporter or
-   Xcode's Organizer. The export sets the build number itself, one past the
-   latest build App Store Connect has (it gave 171 while `Info.plist` says
-   170), so `CFBundleVersion` doesn't need bumping by hand.
+   Xcode's Organizer. The export only raises the build number when that
+   version already has one: 2.09 kept the 170 of `Info.plist` although 2.08 was
+   build 170 too. Apple allows that on iOS, build numbers only have to be unique
+   within one version (TN2420). So `CFBundleVersion` doesn't need bumping by hand.
    `PrivacyInfo.xcprivacy` (repo root, in the iOS project's resources) is
    required: the binary calls `stat`/`fstat`/`lstat` and
    `mach_absolute_time`, which Apple's "required reason" rules cover, and

@@ -59,9 +59,14 @@
   </content_rating>
 
   <releases>
-    <release version="2.09" date="2026-12-27">
+    <release version="2.09" date="2026-12-28">
       <description>
-        <p>Fixes for DMOD warps, scripts, images and installing, and pixel-exact 4:3 window sizes.</p>
+        <ul>
+          <li>Gamepads work in the Flatpak version</li>
+          <li>The menus fit widescreen monitors instead of being stretched</li>
+          <li>The W, A, S and D keys work like the arrow keys</li>
+          <li>Many fixes for D-Mods: warps, scripts, images and installing</li>
+        </ul>
       </description>
     </release>
     <release version="2.08" date="2026-02-18">

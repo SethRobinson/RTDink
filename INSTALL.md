@@ -224,15 +224,15 @@ No build required. Use the correct bundle for your CPU:
 # Install Flatpak if needed (Debian/Ubuntu)
 sudo apt install flatpak
 
-# Download and install (example for x86_64)
-wget https://www.rtsoft.com/dink/DinkSmallwoodHD-x86_64.flatpak
-flatpak install --user DinkSmallwoodHD-x86_64.flatpak
+# Download and install, or update an older version (example for x86_64)
+wget -O DinkSmallwoodHD-x86_64.flatpak https://www.rtsoft.com/dink/DinkSmallwoodHD-x86_64.flatpak
+flatpak install --user -y DinkSmallwoodHD-x86_64.flatpak
 
 # Run
 flatpak run com.rtsoft.DinkSmallwoodHD
 ```
 
-On ARM, use `DinkSmallwoodHD-aarch64.flatpak` instead.
+On ARM, use `DinkSmallwoodHD-aarch64.flatpak` instead. The runtime it needs comes from [Flathub](https://flathub.org), which is set up for you if it isn't yet. The game doesn't update by itself: it tells you when there is a new version, then run the same commands again. Saves and DMODs are kept.
 
 ### Build from source
 

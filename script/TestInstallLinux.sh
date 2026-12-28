@@ -6,18 +6,22 @@
 #
 # Usage: TestInstallLinux.sh <bundle.flatpak> <expected version> <x86_64|aarch64>
 #
-#   1. install the bundle: app, menu entry, icon
+#   1. install the bundle with the README's command: app, menu entry, icon, gamepad access, no
+#      warning about a runtime that is out of support
 #   2. start it through its menu entry with -autotest -keepdmod (the whole smoke test, one
 #      downloaded DMOD stays installed)
 #   3. start it again with -playdmod: the DMOD is still there, plays, and saves
 #   4. uninstall: the program and menu entry are gone, the saves and the DMOD are untouched
 #   5. install again: the game continues from that save
 #   6. uninstall with --delete-data: nothing is left
+#   7. install the version that is live on rtsoft.com and update it: the save and the DMOD stay, the
+#      game starts (left out when the live file is the one being tested)
 #
-# Everything happens with ~/rtdink_installtest/home as the home folder, so it is a user who never
-# used flatpak before: the copy BuildFlatpak.bat installs for TestLinux.bat, and its saves, are
-# never touched. The runtime the bundle needs comes from Flathub like it does for a player; that
-# download is kept there between runs (the first run takes some minutes longer).
+# Everything happens with ~/rtdink_installtest/home-<arch> as the home folder, made new for every
+# run, so it is a user who never used flatpak before: the copy BuildFlatpak.bat installs for
+# TestLinux.bat, and its saves, are never touched. Don't add Flathub here: the bundle has to bring
+# it along, a player with only a system-wide Flathub couldn't install it otherwise. The runtime is
+# downloaded each time for the same reason (about a minute).
 
 set -uo pipefail
 
@@ -47,15 +51,19 @@ one_line() { tr '\n' ' ' | sed 's/  */ /g; s/ $//' | cut -c1-400; }
 [ -L "$ROOT" ] && { echo "ERROR: $ROOT is a link"; exit 1; }
 [ -f "$BUNDLE" ] || { echo "ERROR: $BUNDLE not found"; exit 1; }
 BUNDLE="$(realpath "$BUNDLE")"
-mkdir -p "$ROOT/home"
-rm -rf "$REAL_HOME/rtdink_installtest/out-${ARCH:?}"
+case "$ARCH" in x86_64|aarch64) ;; *) echo "$USAGE"; exit 1;; esac
+rm -rf "$REAL_HOME/rtdink_installtest/out-${ARCH:?}" "$REAL_HOME/rtdink_installtest/home-${ARCH:?}"
+[ -e "$ROOT/home-$ARCH" ] && { echo "ERROR: couldn't remove the old $ROOT/home-$ARCH"; exit 1; }
+mkdir -p "$ROOT/home-$ARCH"
 mkdir -p "$OUT"
 
 # from here on flatpak and the game only know the test's home folder
-export HOME="$ROOT/home"
+export HOME="$ROOT/home-$ARCH"
 unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME FLATPAK_USER_DIR
 export DISPLAY="${DISPLAY:-:0}" XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+# a desktop login has this, ssh doesn't, and SDL3 (runtime 25.08 and later) needs it to use Wayland
+[ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && export WAYLAND_DISPLAY=wayland-0
 FLATPAK_DIR="$HOME/.local/share/flatpak"
 export XDG_DATA_DIRS="$FLATPAK_DIR/exports/share:/usr/local/share:/usr/share"
 DESKTOP="$FLATPAK_DIR/exports/share/applications/$ID.desktop"
@@ -100,20 +108,20 @@ say "INSTALL_TEST: linux-$ARCH $(date +%Y-%m-%dT%H:%M:%S) $(. /etc/os-release; e
 say "PACKAGE: $(basename "$BUNDLE")"
 say "PACKAGE_SHA256: $(sha256sum "$BUNDLE" | cut -d' ' -f1)"
 
-# ---------- fresh start: only what earlier runs of this test left in its own home ----------
-installed && uninstall --delete-data
-rm -rf "$REAL_HOME/rtdink_installtest/home/.var/app/com.rtsoft.DinkSmallwoodHD"
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || give_up "couldn't add Flathub"
-
 # ---------- 1 install ----------
-install_app() { flatpak install --user -y --noninteractive --arch="$ARCH" --bundle "$BUNDLE" > "$OUT/install.log" 2>&1; }
-echo "Installing (the first time this also downloads the runtime from Flathub)..."
+# the README's command, --arch is only for testing aarch64 on a PC
+install_app() { flatpak install --user -y --arch="$ARCH" "$BUNDLE" > "$OUT/install.log" 2>&1; }
+echo "Installing (this also downloads the runtime from Flathub)..."
 install_app; STATUS=$?
 check INSTALL $STATUS "$([ $STATUS -eq 0 ] || tail -3 "$OUT/install.log" | one_line)"
 installed || give_up "nothing was installed"
 APP_DIR="$(flatpak info --user --arch="$ARCH" --show-location "$ID")/files"
 [ -f "$DESKTOP" ] && find "$FLATPAK_DIR/exports/share/icons/" -name "$ID.png" | grep -q .
 check MENU_ENTRY $? "$(sed -n 's/^Exec=//p' "$DESKTOP" 2>/dev/null)"
+! grep -qiE 'end-of-life|no longer receiving' "$OUT/install.log"
+check RUNTIME_SUPPORTED $? "$(flatpak info --user --arch="$ARCH" --show-runtime "$ID")"
+[ "$(flatpak run --user --arch="$ARCH" --command=sh "$ID" -c 'ls /dev/input 2>/dev/null | grep -c .')" -gt 0 ]
+check GAMEPAD_ACCESS $? "$(flatpak info --user --arch="$ARCH" --show-permissions "$ID" | grep '^devices=')"
 STRAY="$(cd "$APP_DIR" && find . \( -name 'save*.dat' -o -name 'autosave*' -o -name 'quicksave.dat' -o -name 'continue_state*' -o -name 'state.dat' -o -name log.txt \) -print | one_line)"
 [ -z "$STRAY" ]; check NO_STRAY_SAVES $? "$STRAY"
 
@@ -150,5 +158,31 @@ uninstall --delete-data; check UNINSTALL_WITH_DATA $? ""
 # the repo's own object store is the runtime's; a name with dink in it anywhere else is ours
 LEFT="$(find "$HOME" -path "$FLATPAK_DIR/repo" -prune -o -path "$FLATPAK_DIR/runtime" -prune -o -iname '*dink*' -print | one_line)"
 [ ! -e "$APP_DATA" ] && [ -z "$LEFT" ]; check UNINSTALL_ALL $? "$LEFT"
+
+# ---------- 7 update the version players have now ----------
+LIVE="$ROOT/live-$ARCH.flatpak"
+version_now() { flatpak info --user --arch="$ARCH" "$ID" 2>/dev/null | sed -n 's/^ *Version: *//p'; }
+echo "Updating from the version on rtsoft.com..."
+if ! wget -q -O "$LIVE" "https://www.rtsoft.com/dink/DinkSmallwoodHD-$ARCH.flatpak"; then
+    check UPDATE 1 "couldn't download the live version"
+elif cmp -s "$LIVE" "$BUNDLE"; then
+    say "UPDATE: not tested, this file is already the live one"
+else
+    flatpak install --user -y --arch="$ARCH" "$LIVE" > "$OUT/install_live.log" 2>&1
+    OLD="$(version_now)"
+    # its start script without the game itself, which would play music
+    flatpak run --user --arch="$ARCH" --command=bash "$ID" -c 'sed "s/^exec .*//" /app/bin/dink-smallwood-hd > /tmp/setup.sh; bash /tmp/setup.sh'
+    mkdir -p "$DATA/dmods/updatetest"
+    echo "a save" > "$DATA/dink/save9.dat"; echo "a dmod" > "$DATA/dmods/updatetest/dmod.diz"
+    install_app; STATUS=$?
+    [ $STATUS -eq 0 ] && [ -n "$OLD" ] && [ "V$(version_now)" = "$WANT_VERSION" ]
+    check UPDATE $? "$OLD to $(version_now)"
+    [ "$(cat "$DATA/dink/save9.dat" "$DATA/dmods/updatetest/dmod.diz" 2>/dev/null | one_line)" = "a save a dmod" ]; check UPDATE_KEEPS_SAVES $? ""
+    read -r -a CMD <<< "$(sed -n 's/^Exec=//p' "$DESKTOP" | head -1)"
+    rm -f "$DATA/menutest.txt"
+    timeout 300 "${CMD[@]}" -window -silent -showmenu main -checklayout 3000 > "$OUT/update_console.txt" 2>&1
+    grep -q '^SUMMARY: PASS' "$DATA/menutest.txt" 2>/dev/null; check UPDATED_GAME_RUNS $? "$(tail -n 1 "$DATA/menutest.txt" 2>/dev/null)"
+    uninstall --delete-data
+fi
 [ "$REAL_BEFORE" = "$(real_state)" ]; check REAL_INSTALL_UNTOUCHED $? ""
 finish

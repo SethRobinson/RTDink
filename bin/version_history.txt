@@ -436,7 +436,7 @@ if set_use_latest_fixes_level() is > 0 these bugs are fixed:
   BUGFIX: "/=" math operations now work correctly (previously, only "/" worked right.. so er.. yeah)
   BUGFIX: Missile weapons with an odd # like strength 5 can now actually do 5 damage sometimes, previously they couldn't due to using integer division
 
-------- Change log for 2.09 --------- (DRAFT, December 2026)
+------- Change log for 2.09 --------- (December 2026)
 
 All platforms:
 
@@ -473,6 +473,7 @@ Mac:
 Linux:
 
 * New Linux version, available as a Flatpak for both x86_64 and ARM64 (big thanks to Mateus Sales Bentes)
+* BUGFIX: Gamepads work in the Flatpak version now, the 2.08 one couldn't see them
 
 Web:
 
