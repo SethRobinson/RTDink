@@ -108,8 +108,8 @@ hours of play, which made every wait time out at once (December 2026).
 Save slots (`save*.dat`) load across versions, state files (Continue,
 quicksave, autosave) don't: anything below `SAVE_FORMAT_VERSION` (3.3 since
 March 2025, so 2.08 and later) is refused with "Probably an older version".
-The update from the real 2.08 (installer in `D:\website\dink\`) was tested by hand
-on Windows on December 27, 2026: 2.09 installed over it continued its session
+The update from the real 2.08 (installer in `~/dink_release_backups/20261228-193036-ea071d/`
+on rtsoft.com) was tested by hand on Windows on December 27, 2026: 2.09 installed over it continued its session
 and loaded its save slot.
 
 Batch files that call a `.ps1`: save `%~dp0` before any `shift` (it moves `%0`
@@ -856,8 +856,9 @@ have wanted.
 ## Releasing ("Build all three releases of the apps and upload them")
 
 When Seth asks for this, build and upload the Windows, Mac, and Linux releases.
-Before a real release, bump the version in ALL of these (2.09 was set
-December 27, 2026, not released yet):
+Before a real release, bump the version in ALL of these (2.09 is out
+since December 28, 2026: downloads, web version, `versions.php` and the
+tag `v2.09` on `d277728`; the stores were still to do then):
 
 - `source/App.cpp`: `m_version` and `m_versionString` (the installer reads
   both). The autotest's `client_version` check fails if they disagree.
@@ -910,8 +911,8 @@ Desktop games fetch it at startup (`CheckForNewVersion` in
 a higher version, so publishing it early sends players to the old file. The
 script refuses unless the installer, DMG and both flatpaks on the server are
 the ones in `script\`. The Linux line points at the README's download table,
-since one URL can't serve both architectures. Until 2.09 the live file still
-said 1.91 for the Mac and had no Linux line. Copy what was deployed over
+since one URL can't serve both architectures. Until 2.09 (published
+December 28, 2026) the live file said 1.91 for the Mac and had no Linux line. Copy what was deployed over
 `D:\website\dink\` afterwards (its own AGENTS.md has the rules).
 
 The store builds go out by hand (nothing here uploads them):
@@ -1039,6 +1040,10 @@ changes.
 - Emscripten 6 port notes: needs `-s USE_SDL=1` (SDL 1.x shim no longer
   default), `-s INITIAL_MEMORY` (was TOTAL_MEMORY); `PRECISE_F32`,
   `--ignore-dynamic-linking`, `--memory-init-file` are gone.
+- December 28, 2026: 2.09 deployed (build stamp 8:58:56). Before that, a game
+  saved in the old live version (kept in `d:\website\web\dink\`) was continued in
+  the new build on the same local address with the same browser profile, worth
+  repeating before a deploy: players' saves live in the browser (IndexedDB).
 - After a web deploy, copy the deployed files over `d:\website\web\dink\`
   (the local mirror of rtsoft.com) so the website repo can't clobber the game
   on its next site deploy; see the Feature Index in `d:\website\AGENTS.md`.
