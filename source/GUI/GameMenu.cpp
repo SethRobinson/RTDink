@@ -1176,6 +1176,17 @@ void OnGameMenuRender(VariantList *pVList)
 	//remove matrix
 }
 
+//"-autosavems 2000" saves that often instead, to test it without waiting for minutes
+static uint32 GetAutoSaveMS()
+{
+	const vector<string> parms = GetBaseApp()->GetCommandLineParms();
+	for (size_t i = 0; i + 1 < parms.size(); i++)
+	{
+		if (ToLowerCaseString(parms[i]) == "-autosavems") return rt_max(100, atoi(parms[i + 1].c_str()));
+	}
+	return AUTO_SAVE_MS;
+}
+
 void OnAutoSave(VariantList *pVList)
 {
 	if (GetDinkGameState() == DINK_GAME_STATE_PLAYING && DinkGetHealthPercent() > 0.3f)
@@ -1187,7 +1198,7 @@ void OnAutoSave(VariantList *pVList)
 			SaveAutoSave();
 			SyncPersistentData();
 			//reschedule this function to run again in a bit
-			GetMessageManager()->CallEntityFunction(pVList->Get(0).GetEntity(), AUTO_SAVE_MS, "OnAutoSave", pVList);
+			GetMessageManager()->CallEntityFunction(pVList->Get(0).GetEntity(), GetAutoSaveMS(), "OnAutoSave", pVList);
 			return;
 		}
 
@@ -1526,7 +1537,7 @@ void GameFinishLoading(Entity *pBG)
 		//AutoSave
 		pBG->GetFunction("OnAutoSave")->sig_function.connect(&OnAutoSave);
 		VariantList vList(pBG);
-        GetMessageManager()->CallEntityFunction(pBG, AUTO_SAVE_MS, "OnAutoSave", &vList);
+        GetMessageManager()->CallEntityFunction(pBG, GetAutoSaveMS(), "OnAutoSave", &vList);
 	}
 }
 
@@ -1632,9 +1643,35 @@ void GameLoadPiece(VariantList *pVList)
 
 
 
+//A DMOD's name can be longer than the screen is wide: it gets smaller to fit, and if it would get too small to read,
+//its end is left out
+static void FitLoadingTitle(Entity *pLoading)
+{
+	Entity *pLabel = pLoading->GetEntityByName("load_label");
+	if (!pLabel) return;
+	const string title = pLoading->GetVar("title")->GetString();
+	const float maxWidth = GetScreenSizeXf() - 2*rt_max(MenuSideInset(), MenuSizeX(10));
+	const float minScale = 0.6f;
+
+	RTFont *pFont = GetBaseApp()->GetFont(FONT_LARGE);
+	string text = title;
+	size_t length = title.length();
+	while (length > 0 && pFont->MeasureText(text, minScale).x > maxWidth)
+	{
+		length--;
+		while (length > 0 && ((unsigned char)title[length] & 0xC0) == 0x80) length--; //not in the middle of a UTF-8 letter
+		text = title.substr(0, length) + "...";
+	}
+
+	const float width = pFont->MeasureText(text, 1.0f).x;
+	SetTextEntity(pLabel, text);
+	pLabel->GetVar("scale2d")->Set(width > maxWidth ? CL_Vec2f(maxWidth/width, maxWidth/width) : CL_Vec2f(1, 1));
+}
+
 static void LoadingScreenLayout(Entity *pLoading, bool bScreenChanged)
 {
 	MoveMenuEntity(pLoading, "icon", GetScreenSizeXf()/2, GetScreenSizeYf()/2);
+	FitLoadingTitle(pLoading);
 	MoveMenuEntity(pLoading, "load_label", GetScreenSizeXf()/2, GetScreenSizeYf()-30);
 	MoveMenuEntity(pLoading, "bar", MenuExtraX()/2 + MenuSizeX(80), MenuBottomY(280));
 }
@@ -1697,6 +1734,7 @@ Entity * GameCreate(Entity *pParentEnt, int gameIDToLoad, string stateToLoad, st
 		msgToShow = "Loading...";
 	}
 	
+	pLoading->GetVar("title")->Set(msgToShow);
 	Entity *pLabel = CreateTextLabelEntity(pLoading, "load_label", GetScreenSizeXf()/2, GetScreenSizeYf()-30, msgToShow);
 	SetupTextEntity(pLabel, FONT_LARGE);
 	SetAlignmentEntity(pLabel, ALIGNMENT_CENTER);

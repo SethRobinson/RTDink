@@ -5,7 +5,7 @@
 //script\TestMenus.ps1).  Does nothing without the parm:
 //
 //  -showmenu <name>   main, about, options, dmod, browse, load, readtext, url, install, popup1, popup2,
-//                     popup3, log, debug, game, loading, pause.  Add "-touch" for the touch screen version.
+//                     popup3, log, debug, game, loading, loadinglong, loadinglongest (long titles), pause.  Add "-touch" for the touch screen version.
 //  -zoomview          the game fills the whole screen, without the status bar
 //  -viewprompt        the question if you want that, as if the top of the screen was touched
 //  -iconsleft         the touch controls for left handed players
@@ -294,11 +294,14 @@ static void MenuTestStart(Entity *pGUI)
 		GameCreate(pGUI, 0, "");
 		if (name == "pause") g_menuTestPauseAt = GetTick(TIMER_SYSTEM) + 6000;
 	}
-	else if (name == "loading")
+	else if (name == "loading" || name == "loadinglong" || name == "loadinglongest")
 	{
 		//the screen a game shows while it loads, held there
 		InitDinkPaths(GetBaseAppPath(), "dink", "");
-		GetMessageManager()->DeleteMessagesToEntity(GameCreate(pGUI, 0, ""));
+		string title;
+		if (name == "loadinglong") title = "Loading Pilgrim's Quest - Redux ver 2.06";
+		if (name == "loadinglongest") title = "Loading The Very Long and Winding Story of a DMOD Whose Author Did Not Know When to Stop Typing Its Name";
+		GetMessageManager()->DeleteMessagesToEntity(GameCreate(pGUI, 0, "", title));
 	}
 	else LogMsg("MenuTest: don't know the menu %s", name.c_str());
 }

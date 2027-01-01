@@ -7,7 +7,7 @@ param(
 	# 4:3, 16:9, iPhone, tall, and phones with a camera cutout and round corners (see -notch in MenuTest.h)
 	[string[]]$Sizes = @('1024x768', '1365x768', '1670x768', '1024x1365', '1670x768-island', '1662x768-wide', '1706x768-hole'),
 	[string[]]$Menus = @('main', 'main -press About 3200', 'about', 'options', 'dmod', 'browse', 'load', 'readtext', 'url', 'install',
-		'popup1', 'popup2', 'popup3', 'log', 'loading', 'game', 'pause',
+		'popup1', 'popup2', 'popup3', 'log', 'loading', 'loadinglong', 'loadinglongest', 'game', 'pause',
 		'options -touch', 'game -touch', 'game -touch -iconsleft', 'game -touch -zoomview', 'game -touch -viewprompt', 'game -touch -chat', 'game -touch -chat -zoomview', 'pause -touch', 'debug -nowarning')
 )
 $ErrorActionPreference = 'Stop'

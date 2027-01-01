@@ -133,8 +133,11 @@ menu, a PASS doesn't say it looks right. The options it uses are in
 `-chat` (the choice menu, with the controls a conversation has), `-keys <list>`
 (keys and pictures at set times, see the header), `-checklayout <ms>`, and `-winsize WxH` on Windows
 and Linux.
-`-showmenu loading` holds the screen a game shows while it loads.
+`-showmenu loading` holds the screen a game shows while it loads, `loadinglong` and `loadinglongest` do it with
+long DMOD titles.
 A new menu gets a name there and in `TestMenus.ps1`.
+`-autosavems 900` autosaves that often instead of every 5 minutes, together with `-game <dir> -tour ...` it
+stresses saving in a DMOD.
 `main -press About 3200` takes its picture while the main menu slides out and
 the next one slides in, and fails if the main menu can't be seen beside it.
 
@@ -445,6 +448,10 @@ These are companion changes in this separate repo; committing Proton alone
 does not include them.
 
 
+## No GPL code
+
+Never use, copy or port source from FreeDink (GPL) for this game, and don't open it as a reference either. For how the original behaves use Seth's own source, or run the game.
+
 ## Security
 
 - Never commit sensitive data, including credentials, tokens, passwords, private keys, cookies, customer data, personal data, or machine-specific authentication material.
@@ -459,6 +466,13 @@ does not include them.
 - NEVER `git commit` unless explicitly told to commit.
 - NEVER `git push` unless explicitly told to push. "Commit" means commit
   locally only; committing is not permission to push.
+
+## Bug fixes must not break existing DMODs
+
+Seth, December 29, 2026: every fix has to be made carefully if it could break an existing DMOD. Reproduce the reported
+bug first and fix only that, as small as possible; if it can't be reproduced, say so and don't fix something
+else instead. Leave alone what a DMOD can rely on (text and sprite positions, timing, script results), and tell Seth
+before making a fix that could still affect one.
 
 ## Menus and the shape of the screen (December 2026)
 
@@ -582,6 +596,14 @@ does not include them.
   away (`gamePaused`). Leaving a menu without that leaves the clock stopped: no
   controls, nothing moves, screens stay dark. `GameCreate` starts the clock
   itself since December 2026; the autotest clicks tips away like a player.
+
+### Text in the game stays where it is (December 2026)
+
+- Never move, shift or clamp the text of `say` and `say_xy`, in any view: DMODs place it at exact coordinates (Seth,
+  December 29, 2026). The original game draws it on all of its 640x480 screen, also over the status bar, and
+  doesn't crop it at line 400 (Seth's original source, `text_draw`).
+- The loading screen's title is a menu text, that one shrinks to fit and loses its end if it would get too small
+  (`FitLoadingTitle`).
 
 ## Renderer per platform (December 2026)
 
